@@ -503,7 +503,7 @@ describe('buildEyeApplyPrompt', () => {
   })
 
   it('forbids filling the eye solid black', () => {
-    expect(buildEyeApplyPrompt()).toContain('must NOT be filled black')
+    expect(buildEyeApplyPrompt()).toContain('FORBIDDEN: filling the entire teardrop solid black')
   })
 
   it('covers bare face, partial mask, and full face mask cases', () => {
