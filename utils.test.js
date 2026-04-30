@@ -154,9 +154,8 @@ describe('isValidDescription', () => {
 // ── DEFAULT_POSE / DEFAULT_BASE ───────────────────────────────────────────────
 
 describe('DEFAULT_POSE', () => {
-  it('is a non-empty string', () => {
-    expect(typeof DEFAULT_POSE).toBe('string')
-    expect(DEFAULT_POSE.length).toBeGreaterThan(0)
+  it('is an empty string', () => {
+    expect(DEFAULT_POSE).toBe('')
   })
 })
 
