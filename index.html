@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Figurine Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  </head>
+  <body>
+    <script nomodule>
+      document.body.style.margin = '0';
+      document.body.style.fontFamily = 'sans-serif';
+      document.body.style.background = '#C9E8F5';
+      document.body.innerHTML = [
+        '<div style="',
+          'display:flex;flex-direction:column;align-items:center;justify-content:center;',
+          'min-height:100vh;padding:2rem;box-sizing:border-box;text-align:center;',
+        '">',
+          '<div style="',
+            'background:#fff;border-radius:16px;padding:3rem 2.5rem;max-width:480px;width:100%;',
+            'box-shadow:0 4px 32px rgba(24,53,237,0.10);',
+          '">',
+            '<div style="font-size:3.5rem;margin-bottom:1rem;">&#128542;</div>',
+            '<h1 style="margin:0 0 0.5rem;font-size:2rem;color:#1835ED;font-family:Georgia,serif;">Oops!</h1>',
+            '<p style="margin:0 0 1.5rem;color:#444;font-size:1.1rem;line-height:1.6;">',
+              'Your browser is too old to run Figurine Studio.',
+            '</p>',
+            '<p style="margin:0;color:#666;font-size:0.95rem;line-height:1.6;">',
+              'Please open this page in a modern browser like ',
+              '<strong>Chrome</strong>, <strong>Firefox</strong>, <strong>Edge</strong>, or <strong>Safari</strong> (version 14+).',
+            '</p>',
+          '</div>',
+        '</div>'
+      ].join('');
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/main.jsx"></script>
+  </body>
+</html>
