@@ -18,8 +18,10 @@
  *   - Tests requiring uploaded art/package references are auto-skipped (SKIP-REFS).
  *   - Pure UI tests (canvas editor, button state) are auto-skipped (SKIP-UI).
  *   - Without --ichigo-eye-url / ICHIGO_EYE_URL, Ichigo brand tests generate
- *     without the eye PDF reference (text-only prompt, no image_urls).
+ *     without the eye reference pass (falCalls effectively becomes 1 instead of 2).
  *     For full Ichigo eye quality testing, supply a pre-uploaded URL or use the app.
+ *   - Ichigo two-pass flow: Pass 1 is text-only (no eye ref); Pass 2 is a separate
+ *     Fal edit call using buildEyeApplyPrompt() with image_urls: [figurineUrl, EYE_URL].
  *   - Each test case writes its image(s) and prompt to the output directory.
  *     A summary.md is written at the end with visual check notes and image links.
  */
@@ -31,10 +33,13 @@ import {
   buildFigurinePrompt,
   buildFigurinePromptArtRef,
   buildPackagingPrompt,
+  buildEyeApplyPrompt,
   sanitizeInput,
   sanitizeField,
   MAX_DESC_LENGTH,
   MAX_FIELD_LENGTH,
+  DEFAULT_POSE,
+  DEFAULT_BASE,
 } from './utils.js'
 
 // ── CLI ───────────────────────────────────────────────────────────────────────
@@ -106,30 +111,27 @@ const DESC_ARCTIC   = 'an arctic explorer in a heavy insulated parka, snow goggl
 const T = (id, section, priority, desc, overrides) => ({
   id, section, priority, desc,
   // generation defaults
-  characterDesc:         DESC_WARRIOR,
-  brand:                 'ichigo',
-  style:                 'realistic',
-  animeEnhance:          false,
-  attitude:              2,    // Confident
-  pose:                  0,    // Standing
-  baseComplexity:        1,    // Moderate
-  baseDesc:              '',
+  characterDesc:           DESC_WARRIOR,
+  brand:                   'ichigo',
+  style:                   'realistic',
+  posePrompt:              DEFAULT_POSE,
+  baseHint:                DEFAULT_BASE,
   // packaging
-  packaging:             false,
-  packagingLabel:        null,
-  packageColor:          '#1d4ed8',
-  packageBgColor:        '#ffffff',
+  packaging:               false,
+  packagingLabel:          null,
+  packageColor:            '#1d4ed8',
+  packageBgColor:          '#ffffff',
   // prompt overrides (harness-level only)
-  promptOverride:        null,
+  promptOverride:          null,
   packagingPromptOverride: null,
   // refine
-  refineWith:            null,
-  refineTarget:          'figurine',  // 'figurine' | 'packaging'
+  refineWith:              null,
+  refineTarget:            'figurine',  // 'figurine' | 'packaging'
   // skip
-  skip:                  null,
+  skip:                    null,
   // meta
-  falCalls:              1,
-  visualCheck:           '',
+  falCalls:                1,
+  visualCheck:             '',
   ...overrides,
 })
 
@@ -140,436 +142,413 @@ const TEST_CASES = [
   // ── Section 1 — Figurine Brand Style ───────────────────────────────────────
 
   T('FB-01', '1 — Brand Style', 'P1', 'Ichigo realistic baseline', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 1,
-    falCalls: 1,
-    visualCheck: 'PVC figurine photograph; chibi proportions; Ichigo eye style applied',
+    brand: 'ichigo', style: 'realistic',
+    falCalls: 2,
+    visualCheck: 'PVC figurine; chibi proportions; matte finish; Ichigo teardrop eyes applied in Pass 2',
   }),
   T('FB-02', '1 — Brand Style', 'P2', 'Ichigo artwork baseline', {
-    brand: 'ichigo', style: 'artwork', attitude: 2, pose: 0, baseComplexity: 1,
-    falCalls: 1,
-    visualCheck: 'Illustrated character art; chibi proportions',
+    brand: 'ichigo', style: 'artwork',
+    falCalls: 2,
+    visualCheck: 'Illustrated character art; chibi proportions; Ichigo teardrop eyes applied in Pass 2',
   }),
   T('FB-03', '1 — Brand Style', 'P1', 'Precious Moments realistic baseline', {
-    brand: 'precious_moments', style: 'realistic', attitude: 1, pose: 0, baseComplexity: 0,
+    brand: 'precious_moments', style: 'realistic',
     characterDesc: DESC_PM,
     falCalls: 1,
     visualCheck: 'Soft ceramic figurine; matte pastel palette; PM eye style; no Ichigo eye step',
   }),
   T('FB-04', '1 — Brand Style', 'P2', 'Precious Moments artwork baseline', {
-    brand: 'precious_moments', style: 'artwork', attitude: 1, pose: 0, baseComplexity: 0,
+    brand: 'precious_moments', style: 'artwork',
     characterDesc: DESC_PM,
     falCalls: 1,
     visualCheck: 'Soft-linework PM illustration; no Ichigo eye step',
   }),
-  T('FB-05', '1 — Brand Style', 'P2', 'PM ignores Anime Enhance', {
-    brand: 'precious_moments', style: 'realistic', animeEnhance: true, attitude: 1, pose: 0,
+  T('FB-05a', '1 — Brand Style', 'P2', 'Brand switch — Ichigo run', {
+    brand: 'ichigo', style: 'realistic',
+    falCalls: 2,
+    visualCheck: 'Compare with FB-05b: Ichigo style figurine with teardrop eyes',
+  }),
+  T('FB-05b', '1 — Brand Style', 'P2', 'Brand switch — PM run (same inputs)', {
+    brand: 'precious_moments', style: 'realistic',
     characterDesc: DESC_PM,
     falCalls: 1,
-    visualCheck: 'No anime aesthetic; PM style dominates despite animeEnhance: true',
-  }),
-  T('FB-06', '1 — Brand Style', 'P2', 'Ichigo + Anime Enhance', {
-    brand: 'ichigo', style: 'realistic', animeEnhance: true, attitude: 2, pose: 0,
-    falCalls: 1,
-    visualCheck: 'Chibi figurine with stronger anime face structure',
-  }),
-  T('FB-07a', '1 — Brand Style', 'P3', 'Brand switch — Ichigo run', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 1,
-    falCalls: 1,
-    visualCheck: 'Compare with FB-07b: Ichigo style figurine',
-  }),
-  T('FB-07b', '1 — Brand Style', 'P3', 'Brand switch — PM run (same inputs)', {
-    brand: 'precious_moments', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 1,
-    characterDesc: DESC_PM,
-    falCalls: 1,
-    visualCheck: 'Compare with FB-07a: PM style dominates; clear visual difference between the two',
+    visualCheck: 'Compare with FB-05a: PM style dominates; clear visual difference between the two',
   }),
 
   // ── Section 2 — Pose ────────────────────────────────────────────────────────
 
-  T('P-01', '2 — Pose', 'P1', 'Standing', {
-    brand: 'ichigo', pose: 0, attitude: 2, baseComplexity: 0, characterDesc: DESC_NINJA,
-    falCalls: 1, visualCheck: 'Upright, symmetrical, relaxed arms',
+  T('P-01', '2 — Pose', 'P1', 'Default pose', {
+    brand: 'ichigo', characterDesc: DESC_NINJA,
+    posePrompt: DEFAULT_POSE,
+    falCalls: 2, visualCheck: 'Default pose: standing, arms folded, weight shifted, slight smirk',
   }),
-  T('P-02', '2 — Pose', 'P1', 'Action', {
-    brand: 'ichigo', pose: 1, attitude: 2, baseComplexity: 0, characterDesc: DESC_NINJA,
-    falCalls: 1, visualCheck: 'Dynamic forward lean, limbs extended, clear sense of motion',
+  T('P-02', '2 — Pose', 'P1', 'Custom action pose', {
+    brand: 'ichigo', characterDesc: DESC_NINJA,
+    posePrompt: 'mid-leap with one arm raised, cape billowing',
+    falCalls: 2, visualCheck: 'Dynamic mid-leap pose with raised arm; sense of motion',
   }),
-  T('P-03', '2 — Pose', 'P1', 'Heroic', {
-    brand: 'ichigo', pose: 2, attitude: 3, baseComplexity: 0, characterDesc: DESC_NINJA,
-    falCalls: 1, visualCheck: 'Wide stance, chest out, raised arm or fist',
+  T('P-03', '2 — Pose', 'P1', 'Custom attitude pose', {
+    brand: 'ichigo', characterDesc: DESC_NINJA,
+    posePrompt: 'arms folded, chin tilted, one eyebrow raised',
+    falCalls: 2, visualCheck: 'Confident pose with folded arms and raised brow',
   }),
-  T('P-04', '2 — Pose', 'P1', 'Crouching', {
-    brand: 'ichigo', pose: 3, attitude: 2, baseComplexity: 0, characterDesc: DESC_NINJA,
-    falCalls: 1, visualCheck: 'Low compressed body, bent knees, coiled energy',
+  T('P-04', '2 — Pose', 'P2', 'Pose contrast A (sprint)', {
+    brand: 'ichigo', characterDesc: DESC_NINJA,
+    posePrompt: 'mid-sprint leaning forward',
+    falCalls: 2, visualCheck: 'Forward-leaning sprint; compare with P-01 for clear pose difference',
   }),
-  T('P-05', '2 — Pose', 'P1', 'Victory', {
-    brand: 'ichigo', pose: 4, attitude: 3, baseComplexity: 0, characterDesc: DESC_NINJA,
-    falCalls: 1, visualCheck: 'Raised fist or weapon, head up, celebratory',
-  }),
-  T('P-06', '2 — Pose', 'P2', 'Pose × Mischievous attitude', {
-    brand: 'ichigo', pose: 1, attitude: 4, baseComplexity: 0, characterDesc: DESC_NINJA,
-    falCalls: 1, visualCheck: 'Dynamic motion with impish energy; grin and raised brow coherent with action pose',
-  }),
-  T('P-07', '2 — Pose', 'P2', 'Pose × Serene attitude', {
-    brand: 'ichigo', pose: 0, attitude: 0, baseComplexity: 0, characterDesc: DESC_NINJA,
-    falCalls: 1, visualCheck: 'Calm, still, relaxed — pose and attitude are coherent',
+  T('P-05', '2 — Pose', 'P2', 'Empty pose — AI chooses freely', {
+    brand: 'ichigo', characterDesc: DESC_NINJA,
+    posePrompt: '',
+    falCalls: 2, visualCheck: 'AI chooses pose freely; no Pose directive in prompt',
   }),
 
-  // ── Section 3 — Attitude ────────────────────────────────────────────────────
+  // ── Section 3 — Base Design ─────────────────────────────────────────────────
 
-  T('A-01', '3 — Attitude', 'P1', 'Serene (0)', {
-    brand: 'ichigo', attitude: 0, pose: 0, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Soft gentle smile, relaxed body, peaceful energy',
+  T('BD-01', '3 — Base Design', 'P1', 'Default base', {
+    brand: 'ichigo', characterDesc: DESC_EXPLORER,
+    baseHint: DEFAULT_BASE,
+    falCalls: 2, visualCheck: 'Thematically appropriate base that suits the character',
   }),
-  T('A-02', '3 — Attitude', 'P2', 'Gentle (1)', {
-    brand: 'ichigo', attitude: 1, pose: 0, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Warm, approachable, soft expression',
+  T('BD-02', '3 — Base Design', 'P1', 'Custom themed base', {
+    brand: 'ichigo', characterDesc: DESC_EXPLORER,
+    baseHint: 'Gotham rooftop with gargoyle detail',
+    falCalls: 2, visualCheck: 'Rooftop scene with gargoyle visible on base',
   }),
-  T('A-03', '3 — Attitude', 'P2', 'Confident (2)', {
-    brand: 'ichigo', attitude: 2, pose: 0, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Slight smirk, chin raised, poised',
+  T('BD-03', '3 — Base Design', 'P2', 'Base + arctic character', {
+    brand: 'ichigo', characterDesc: DESC_ARCTIC,
+    baseHint: 'icy tundra with cracked ice',
+    falCalls: 2, visualCheck: 'Icy cracked tundra base matching the arctic explorer character',
   }),
-  T('A-04', '3 — Attitude', 'P2', 'Bold (3)', {
-    brand: 'ichigo', attitude: 3, pose: 0, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Assertive stance, dominant energy',
+  T('BD-04', '3 — Base Design', 'P2', 'Empty base — AI decides freely', {
+    brand: 'ichigo', characterDesc: DESC_EXPLORER,
+    baseHint: '',
+    falCalls: 2, visualCheck: 'AI decides base freely; no Base directive in prompt',
   }),
-  T('A-05', '3 — Attitude', 'P1', 'Mischievous (4)', {
-    brand: 'ichigo', attitude: 4, pose: 1, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Wide playful grin, raised eyebrow, impish lean',
-  }),
-  T('A-06a', '3 — Attitude', 'P2', 'Attitude extremes — Serene (compare with A-06b)', {
-    brand: 'ichigo', attitude: 0, pose: 0, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Paired with A-06b: expression clearly more peaceful than mischievous',
-  }),
-  T('A-06b', '3 — Attitude', 'P2', 'Attitude extremes — Mischievous (compare with A-06a)', {
-    brand: 'ichigo', attitude: 4, pose: 0, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Paired with A-06a: same desc/pose but clearly more energetic/impish',
-  }),
-  T('A-07', '3 — Attitude', 'P1', 'Ichigo: Mischievous does not overlay eyes', {
-    brand: 'ichigo', attitude: 4, pose: 1, baseComplexity: 0, characterDesc: DESC_WIZARD,
-    falCalls: 1, visualCheck: 'Grin and brow from attitude; eye shape from Ichigo reference, not training data',
+  T('BD-05', '3 — Base Design', 'P3', 'Max-length base hint', {
+    brand: 'ichigo', characterDesc: DESC_EXPLORER,
+    baseHint: ('ancient stone temple ruins covered in glowing vines with crumbling pillars and scattered artifacts').slice(0, MAX_FIELD_LENGTH),
+    falCalls: 2, visualCheck: 'Temple ruin base with glowing vines, crumbling pillars, and scattered artifacts',
   }),
 
-  // ── Section 4 — Base Design ─────────────────────────────────────────────────
+  // ── Section 4 — Style References ────────────────────────────────────────────
 
-  T('BD-01', '4 — Base Design', 'P1', 'Simple, no description', {
-    brand: 'ichigo', baseComplexity: 0, baseDesc: '', characterDesc: DESC_EXPLORER,
-    falCalls: 1, visualCheck: 'Flat, minimal, uncluttered base',
-  }),
-  T('BD-02', '4 — Base Design', 'P1', 'Elaborate, no description', {
-    brand: 'ichigo', baseComplexity: 3, baseDesc: '', characterDesc: DESC_EXPLORER,
-    falCalls: 1, visualCheck: 'Detailed diorama-style base with environmental elements',
-  }),
-  T('BD-03', '4 — Base Design', 'P2', 'Simple + description', {
-    brand: 'ichigo', baseComplexity: 0, baseDesc: 'snowy mountain peak', characterDesc: DESC_EXPLORER,
-    falCalls: 1, visualCheck: 'Base references snow/mountain theme, still relatively minimal',
-  }),
-  T('BD-04', '4 — Base Design', 'P1', 'Elaborate + description', {
-    brand: 'ichigo', baseComplexity: 3, baseDesc: 'city rooftop at night with neon lights', characterDesc: DESC_EXPLORER,
-    falCalls: 1, visualCheck: 'Rich scene base matching the description',
-  }),
-  T('BD-05', '4 — Base Design', 'P2', 'Moderate baseline', {
-    brand: 'ichigo', baseComplexity: 1, baseDesc: '', characterDesc: DESC_EXPLORER,
-    falCalls: 1, visualCheck: 'Light environmental hint, 1–2 elements',
-  }),
-  T('BD-06', '4 — Base Design', 'P2', 'Detailed baseline', {
-    brand: 'ichigo', baseComplexity: 2, baseDesc: '', characterDesc: DESC_EXPLORER,
-    falCalls: 1, visualCheck: 'Multiple props and textures, not as full as Elaborate',
-  }),
-  T('BD-07', '4 — Base Design', 'P2', 'Description overrides generic base', {
-    brand: 'ichigo', baseComplexity: 0, baseDesc: 'volcano crater with lava', characterDesc: DESC_EXPLORER,
-    falCalls: 1, visualCheck: 'Volcano theme present even at Simple complexity',
-  }),
-  T('BD-08', '4 — Base Design', 'P3', 'Base consistent with character', {
-    brand: 'ichigo', baseComplexity: 1, baseDesc: '', characterDesc: DESC_ARCTIC,
-    falCalls: 1, visualCheck: 'Base suggests cold/icy environment matching the arctic explorer character',
-  }),
-
-  // ── Section 5 — Style References ────────────────────────────────────────────
-
-  T('SR-01', '5 — Style References', 'P1', 'No references — text-only endpoint', {
+  T('SR-01', '4 — Style References', 'P1', 'No references — text-only endpoint', {
     brand: 'ichigo', style: 'realistic',
-    falCalls: 1, visualCheck: 'Figurine generated from text prompt only',
+    falCalls: 2, visualCheck: 'Figurine generated from text prompt only; eye pass runs in Pass 2',
   }),
-  T('SR-02', '5 — Style References', 'P1', 'Single art reference', {
-    skip: SKIP_REFS, falCalls: 1,
+  T('SR-02', '4 — Style References', 'P1', 'Single art reference', {
+    skip: SKIP_REFS, falCalls: 2,
     visualCheck: 'Figurine visual style influenced by reference; edit endpoint used',
   }),
-  T('SR-03', '5 — Style References', 'P2', 'Multiple art references', {
-    skip: SKIP_REFS, falCalls: 1,
+  T('SR-03', '4 — Style References', 'P2', 'Multiple art references', {
+    skip: SKIP_REFS, falCalls: 2,
     visualCheck: 'Style blended from all references',
   }),
-  T('SR-04', '5 — Style References', 'P1', 'Reference + Ichigo brand', {
-    skip: SKIP_REFS, falCalls: 1,
-    visualCheck: 'Art ref sent first; Ichigo eye PDF sent last; both present in single call',
+  T('SR-04', '4 — Style References', 'P1', 'Reference + Ichigo brand', {
+    skip: SKIP_REFS, falCalls: 2,
+    visualCheck: 'Art refs sent in Pass 1; Ichigo eye PDF applied in separate Pass 2 call',
   }),
-  T('SR-05', '5 — Style References', 'P2', 'Reference + PM brand', {
+  T('SR-05', '4 — Style References', 'P2', 'Reference + PM brand', {
     skip: SKIP_REFS, falCalls: 1,
-    visualCheck: 'PM directive applied; no eye PDF upload step',
+    visualCheck: 'PM directive applied; no eye pass step',
   }),
-  T('SR-06', '5 — Style References', 'P2', 'PDF reference upload', {
+  T('SR-06', '4 — Style References', 'P2', 'PDF reference upload', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'PDF renders to image; upload succeeds; thumbnail visible',
   }),
-  T('SR-07', '5 — Style References', 'P3', 'Remove reference before generation (simulated: no refs)', {
+  T('SR-07', '4 — Style References', 'P3', 'Remove reference before generation (simulated: no refs)', {
     brand: 'ichigo', style: 'realistic',
-    falCalls: 1, visualCheck: 'Generates from text only (simulated: no refs attached to this run)',
+    falCalls: 2, visualCheck: 'Generates from text only (simulated: no refs attached to this run)',
   }),
-  T('SR-08', '5 — Style References', 'P3', 'Max references (5)', {
+  T('SR-08', '4 — Style References', 'P3', 'Max references (5)', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Upload button disappears at limit; 6th upload not possible',
   }),
-  T('SR-09', '5 — Style References', 'P3', 'Upload error handling', {
+  T('SR-09', '4 — Style References', 'P3', 'Upload error handling', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Error message shown; existing references unaffected',
   }),
 
-  // ── Section 6a — Packaging toggle and types ─────────────────────────────────
+  // ── Section 5 — Packaging toggle and types ──────────────────────────────────
 
-  T('PK-01', '6 — Packaging', 'P1', 'Packaging disabled', {
-    brand: 'ichigo', packaging: false, characterDesc: DESC_SPACE,
+  T('PK-01', '5 — Packaging', 'P1', 'Figurine only — no packaging (PM brand)', {
+    brand: 'precious_moments', packaging: false, characterDesc: DESC_SPACE,
     falCalls: 1, visualCheck: 'Only figurine generated; no packaging panel',
   }),
-  T('PK-02', '6 — Packaging', 'P1', 'Blister Pack', {
+  T('PK-02', '5 — Packaging', 'P1', 'PM + Blister Pack packaging', {
+    brand: 'precious_moments', packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_SPACE,
+    falCalls: 2, visualCheck: 'PM figurine (1 call) + packaging mockup (1 call) = 2 total',
+  }),
+  T('PK-03', '5 — Packaging', 'P1', 'Ichigo + Blister Pack packaging', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Classic retail blister card with clear bubble visible in mockup',
+    falCalls: 3, visualCheck: 'Ichigo figurine Pass 1 + eye Pass 2 + packaging = 3 total; classic retail blister card',
   }),
-  T('PK-03', '6 — Packaging', 'P2', 'Clamshell', {
+  T('PK-04', '5 — Packaging', 'P2', 'Ichigo + Clamshell', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Clamshell', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Full clear hinged case surrounding figurine',
+    falCalls: 3, visualCheck: 'Full clear hinged case surrounding figurine',
   }),
-  T('PK-04', '6 — Packaging', 'P2', 'Window Box', {
+  T('PK-05', '5 — Packaging', 'P2', 'Ichigo + Window Box', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Window Box', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Cardboard box with die-cut window showing figurine',
+    falCalls: 3, visualCheck: 'Cardboard box with die-cut window showing figurine',
   }),
-  T('PK-05', '6 — Packaging', 'P2', 'Collector Tin', {
+  T('PK-06', '5 — Packaging', 'P2', 'Ichigo + Collector Tin', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Collector Tin', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Premium embossed metal tin aesthetic',
+    falCalls: 3, visualCheck: 'Premium embossed metal tin aesthetic',
   }),
-  T('PK-06', '6 — Packaging', 'P2', 'Open Box', {
+  T('PK-07', '5 — Packaging', 'P2', 'Ichigo + Open Box', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Open Box', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Display tray / branded insert style',
+    falCalls: 3, visualCheck: 'Display tray / branded insert style',
   }),
-  T('PK-07', '6 — Packaging', 'P2', 'Polybag', {
+  T('PK-08', '5 — Packaging', 'P2', 'Ichigo + Polybag', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Polybag', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Sealed polybag with header card',
+    falCalls: 3, visualCheck: 'Sealed polybag with header card',
   }),
 
-  // ── Section 6b — Package colors ─────────────────────────────────────────────
+  // ── Section 5b — Package colors ─────────────────────────────────────────────
 
-  T('PK-08', '6 — Packaging', 'P2', 'Custom package color (#FF0000)', {
+  T('PK-09', '5 — Packaging', 'P2', 'Custom package color (#FF0000)', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack',
     packageColor: '#FF0000', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Packaging mockup reflects red primary color scheme',
+    falCalls: 3, visualCheck: 'Packaging mockup reflects red primary color scheme',
   }),
-  T('PK-09', '6 — Packaging', 'P2', 'Custom background color (#000000)', {
+  T('PK-10', '5 — Packaging', 'P2', 'Custom background color (#000000)', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack',
     packageBgColor: '#000000', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'In-package background is black',
+    falCalls: 3, visualCheck: 'In-package background is black',
   }),
-  T('PK-10', '6 — Packaging', 'P3', 'Both colors customized', {
+  T('PK-11', '5 — Packaging', 'P3', 'Both colors customized', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack',
     packageColor: '#22c55e', packageBgColor: '#fef9c3', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Both green primary color and yellow background present in mockup',
+    falCalls: 3, visualCheck: 'Both green primary color and yellow background present in mockup',
   }),
 
-  // ── Section 6c — Package reference images ───────────────────────────────────
+  // ── Section 5c — Package reference images ───────────────────────────────────
 
-  T('PK-11', '6 — Packaging', 'P2', 'Single package reference', {
-    skip: SKIP_REFS, falCalls: 2,
+  T('PK-12', '5 — Packaging', 'P2', 'Single package reference', {
+    skip: SKIP_REFS, falCalls: 3,
     visualCheck: 'Logo/image incorporated into packaging mockup',
   }),
-  T('PK-12', '6 — Packaging', 'P3', 'Multiple package refs (up to 4)', {
-    skip: SKIP_REFS, falCalls: 2,
+  T('PK-13', '5 — Packaging', 'P3', 'Multiple package refs (up to 4)', {
+    skip: SKIP_REFS, falCalls: 3,
     visualCheck: 'All refs incorporated; upload button disappears at limit',
   }),
-  T('PK-13', '6 — Packaging', 'P3', 'Package ref PDF', {
+  T('PK-14', '5 — Packaging', 'P3', 'Package ref PDF', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'PDF renders to image; thumbnail shown; upload succeeds',
   }),
 
-  // ── Section 6d — Package copy structure ─────────────────────────────────────
+  // ── Section 5d — Package copy structure ─────────────────────────────────────
 
-  T('PK-14', '6 — Packaging', 'P1', 'Package copy structure', {
+  T('PK-15', '5 — Packaging', 'P1', 'Package copy structure', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_SPACE,
-    falCalls: 2,
+    falCalls: 3,
     visualCheck: 'Packaging mockup generated; copy content (headline/tagline/features) validated via test-copy.mjs',
   }),
-  T('PK-15', '6 — Packaging', 'P2', 'Artwork style + packaging', {
+  T('PK-16', '5 — Packaging', 'P2', 'Artwork style + packaging', {
     brand: 'ichigo', style: 'artwork', packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_SPACE,
-    falCalls: 2, visualCheck: 'Packaging prompt uses artwork template; artwork figurine inside mockup',
+    falCalls: 3, visualCheck: 'Packaging prompt uses artwork template; artwork figurine inside mockup',
   }),
-  T('PK-16', '6 — Packaging', 'P2', 'PM brand + packaging', {
+  T('PK-17', '5 — Packaging', 'P2', 'PM brand + packaging', {
     brand: 'precious_moments', style: 'realistic', packaging: true, packagingLabel: 'Window Box',
     characterDesc: DESC_PM,
     falCalls: 2, visualCheck: 'PM figurine in packaging mockup; sentimental aesthetic throughout',
   }),
 
-  // ── Section 7 — Prompt Override ─────────────────────────────────────────────
+  // ── Section 6 — Prompt Override ─────────────────────────────────────────────
 
-  T('PO-01', '7 — Prompt Override', 'P2', 'Prompt editor visible', {
+  T('PO-01', '6 — Prompt Override', 'P2', 'Prompt editor visible', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Prompt editor panel expands; computed prompts pre-filled',
   }),
-  T('PO-02', '7 — Prompt Override', 'P2', 'Figurine prompt reflects current settings', {
+  T('PO-02', '6 — Prompt Override', 'P2', 'Figurine prompt reflects current settings', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Prompt text updates to reflect new pose before generating (covered by unit tests)',
   }),
-  T('PO-03', '7 — Prompt Override', 'P1', 'Override figurine prompt', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 1,
+  T('PO-03', '6 — Prompt Override', 'P1', 'Override figurine prompt', {
+    brand: 'ichigo', style: 'realistic',
     characterDesc: DESC_WARRIOR,
     promptOverride: 'A detailed chibi PVC figurine of a samurai warrior wielding a katana with both hands. Clean neutral grey background. Dramatic side lighting. Collector quality. 2:1 head-to-body ratio. Resin cast, all elements connected to body or base.',
     falCalls: 1, visualCheck: 'Custom prompt used verbatim; output reflects samurai katana scene',
   }),
-  T('PO-04', '7 — Prompt Override', 'P1', 'Reset figurine prompt', {
+  T('PO-04', '6 — Prompt Override', 'P1', 'Reset figurine prompt', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Computed prompt restored; "edited" badge disappears',
   }),
-  T('PO-05', '7 — Prompt Override', 'P2', 'Override packaging prompt', {
+  T('PO-05', '6 — Prompt Override', 'P2', 'Override packaging prompt', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_SPACE,
     packagingPromptOverride: 'A photorealistic blister pack product mockup on a clean white background. The packaging uses a vibrant orange and dark navy color scheme. Studio product photography lighting. The figurine inside is a space explorer in silver.',
-    falCalls: 2, visualCheck: 'Custom packaging prompt used; orange and navy color scheme visible',
+    falCalls: 3, visualCheck: 'Custom packaging prompt used; orange and navy color scheme visible',
   }),
-  T('PO-06', '7 — Prompt Override', 'P3', 'Ichigo note in prompt editor', {
+  T('PO-06', '6 — Prompt Override', 'P3', 'Ichigo note in prompt editor', {
     skip: SKIP_UI, falCalls: 0,
-    visualCheck: 'Note shown about Ichigo eye reference (single-pass)',
+    visualCheck: 'Note shown about Ichigo eye reference (applied in Pass 2)',
   }),
-  T('PO-07', '7 — Prompt Override', 'P3', 'Art ref note in prompt editor', {
+  T('PO-07', '6 — Prompt Override', 'P3', 'Art ref note in prompt editor', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Note shown: "Art ref active — prompt is intentionally minimal"',
   }),
+  T('PO-08', '6 — Prompt Override', 'P3', 'Pass 2 eye apply prompt visible', {
+    skip: SKIP_UI, falCalls: 0,
+    visualCheck: 'Pass 2 eye apply prompt is shown in prompt editor for Ichigo brand; not shown for PM',
+  }),
 
-  // ── Section 8a — Refine ─────────────────────────────────────────────────────
+  // ── Section 7 — Refinement & Tweak ─────────────────────────────────────────
 
-  T('RE-01', '8 — Refinement & Tweak', 'P1', 'Refine figurine', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 1,
+  T('RE-01', '7 — Refinement & Tweak', 'P1', 'Refine figurine', {
+    brand: 'ichigo', style: 'realistic',
     characterDesc: DESC_WARRIOR,
     refineWith: 'change the armor to gleaming gold and add a flowing red cape',
     refineTarget: 'figurine',
-    falCalls: 2,
+    falCalls: 3,
     visualCheck: 'RE-01.png = original; RE-01-refined.png = post-refine with gold armor and red cape',
   }),
-  T('RE-02', '8 — Refinement & Tweak', 'P1', 'Refine packaging', {
+  T('RE-02', '7 — Refinement & Tweak', 'P1', 'Refine packaging', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_SPACE,
     refineWith: 'make the packaging background deep black with silver star accents',
     refineTarget: 'packaging',
-    falCalls: 3,
+    falCalls: 4,
     visualCheck: 'RE-02-pkg-orig.png = original packaging; RE-02-pkg-refined.png = black background with stars',
   }),
-  T('RE-03', '8 — Refinement & Tweak', 'P2', 'Refine with edit prompt (Enter key flow)', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 1, characterDesc: DESC_NINJA,
+  T('RE-03', '7 — Refinement & Tweak', 'P2', 'Refine with edit prompt (Enter key flow)', {
+    brand: 'ichigo', style: 'realistic', characterDesc: DESC_NINJA,
     refineWith: 'add swirling wind effects and falling cherry blossoms around the figure',
     refineTarget: 'figurine',
-    falCalls: 2,
+    falCalls: 3,
     visualCheck: 'RE-03.png = original; RE-03-refined.png = wind and blossom effects added',
   }),
-  T('RE-04', '8 — Refinement & Tweak', 'P2', 'Refine button disabled when empty', {
-    skip: SKIP_UI, falCalls: 1,
+  T('RE-04', '7 — Refinement & Tweak', 'P2', 'Refine button disabled when empty', {
+    skip: SKIP_UI, falCalls: 2,
     visualCheck: 'Refine button is disabled when edit input is empty',
   }),
-  T('RE-05', '8 — Refinement & Tweak', 'P2', 'Refine preserves other output', {
+  T('RE-05', '7 — Refinement & Tweak', 'P2', 'Refine preserves other output', {
     brand: 'ichigo', packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_SPACE,
     refineWith: 'add subtle metallic sheen and battle scratches to the armor',
     refineTarget: 'figurine',
-    falCalls: 3,
+    falCalls: 4,
     visualCheck: 'RE-05-pkg.png = packaging unchanged; RE-05.png vs RE-05-refined.png shows figurine change only',
   }),
-  T('RE-06', '8 — Refinement & Tweak', 'P3', 'Refine error shown', {
+  T('RE-06', '7 — Refinement & Tweak', 'P3', 'Refine error shown', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Error message shown; original image unchanged; app not stuck in generating state',
   }),
 
-  // ── Section 8b — Tweak ──────────────────────────────────────────────────────
+  // ── Section 7b — Tweak ──────────────────────────────────────────────────────
 
-  T('TW-01', '8 — Refinement & Tweak', 'P2', 'Open Tweak for figurine', {
-    skip: SKIP_UI, falCalls: 1, visualCheck: 'ImageAdjuster modal opens with figurine loaded',
+  T('TW-01', '7 — Refinement & Tweak', 'P2', 'Open Tweak for figurine', {
+    skip: SKIP_UI, falCalls: 2, visualCheck: 'ImageAdjuster modal opens with figurine loaded',
   }),
-  T('TW-02', '8 — Refinement & Tweak', 'P2', 'Open Tweak for packaging', {
-    skip: SKIP_UI, falCalls: 2, visualCheck: 'ImageAdjuster modal opens with packaging mockup loaded',
+  T('TW-02', '7 — Refinement & Tweak', 'P2', 'Open Tweak for packaging', {
+    skip: SKIP_UI, falCalls: 3, visualCheck: 'ImageAdjuster modal opens with packaging mockup loaded',
   }),
-  T('TW-03', '8 — Refinement & Tweak', 'P1', 'Accept Tweak changes', {
-    skip: SKIP_UI, falCalls: 1,
+  T('TW-03', '7 — Refinement & Tweak', 'P1', 'Accept Tweak changes', {
+    skip: SKIP_UI, falCalls: 2,
     visualCheck: 'Adjusted image uploaded to Fal storage; URL updates; Refine still works on tweaked image',
   }),
-  T('TW-04', '8 — Refinement & Tweak', 'P3', 'Close Tweak without accepting', {
-    skip: SKIP_UI, falCalls: 1, visualCheck: 'Original image unchanged; modal closes cleanly',
+  T('TW-04', '7 — Refinement & Tweak', 'P3', 'Close Tweak without accepting', {
+    skip: SKIP_UI, falCalls: 2, visualCheck: 'Original image unchanged; modal closes cleanly',
+  }),
+  T('TW-05', '7 — Refinement & Tweak', 'P3', 'Tweak then refine', {
+    skip: SKIP_UI, falCalls: 3, visualCheck: 'Refine operates on tweaked image URL, not original',
   }),
 
-  // ── Section 9 — Cross-Product Scenarios ─────────────────────────────────────
+  // ── Section 8 — Cross-Product Scenarios ─────────────────────────────────────
 
-  T('XP-01', '9 — Cross-Product', 'P1', 'Full Ichigo flow', {
-    brand: 'ichigo', style: 'realistic', pose: 1, attitude: 4, baseComplexity: 3,
-    baseDesc: 'volcanic crater with glowing lava fissures',
+  T('XP-01', '8 — Cross-Product', 'P1', 'Full Ichigo flow', {
+    brand: 'ichigo', style: 'realistic',
+    posePrompt: 'bold heroic stance with fist raised',
+    baseHint: 'volcanic crater with glowing lava fissures',
     packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_WARRIOR,
-    falCalls: 2,
-    visualCheck: 'Figurine + packaging both generated; Ichigo eye style; elaborate volcanic base',
+    falCalls: 3,
+    visualCheck: 'Figurine Pass 1 + eye Pass 2 + packaging; Ichigo eye style; volcanic base',
   }),
-  T('XP-02', '9 — Cross-Product', 'P1', 'Full PM flow', {
-    brand: 'precious_moments', style: 'realistic', pose: 0, attitude: 1, baseComplexity: 0,
+  T('XP-02', '8 — Cross-Product', 'P1', 'Full PM flow', {
+    brand: 'precious_moments', style: 'realistic',
+    posePrompt: DEFAULT_POSE,
+    baseHint: '',
     packaging: true, packagingLabel: 'Window Box', characterDesc: DESC_PM,
     falCalls: 2,
     visualCheck: 'PM aesthetic throughout figurine and packaging; no Ichigo eye step',
   }),
-  T('XP-03', '9 — Cross-Product', 'P2', 'Artwork + PM + Collector Tin', {
+  T('XP-03', '8 — Cross-Product', 'P2', 'Artwork + PM + Collector Tin', {
     brand: 'precious_moments', style: 'artwork', packaging: true, packagingLabel: 'Collector Tin',
     characterDesc: DESC_PM,
     falCalls: 2, visualCheck: 'PM illustration art inside a premium tin mockup',
   }),
-  T('XP-04', '9 — Cross-Product', 'P2', 'Ichigo + art reference + elaborate base', {
+  T('XP-04', '8 — Cross-Product', 'P2', 'Ichigo + art reference + elaborate base', {
     skip: SKIP_REFS, falCalls: 2,
-    visualCheck: 'Art ref sent first; eye PDF sent last; elaborate enchanted forest base; Ichigo eyes applied',
+    visualCheck: 'Art refs in Pass 1; Ichigo eyes applied in Pass 2; elaborate enchanted forest base',
   }),
-  T('XP-05', '9 — Cross-Product', 'P1', 'Figurine only (no packaging)', {
+  T('XP-05', '8 — Cross-Product', 'P1', 'Figurine only (no packaging)', {
     brand: 'ichigo', packaging: false, characterDesc: DESC_WARRIOR,
-    falCalls: 1, visualCheck: 'Only figurine generated; no packaging panel shown',
+    falCalls: 2, visualCheck: 'Only figurine generated (Pass 1 + eye Pass 2); no packaging panel shown',
   }),
-  T('XP-06', '9 — Cross-Product', 'P2', 'All sliders at max', {
-    brand: 'ichigo', attitude: 4, pose: 1, baseComplexity: 3, baseDesc: '',
+  T('XP-06', '8 — Cross-Product', 'P2', 'Complex pose and base', {
+    brand: 'ichigo',
+    posePrompt: 'mid-leap with sword raised overhead, cape billowing outward',
+    baseHint: 'elaborate enchanted forest clearing with glowing mushrooms and roots',
     packaging: true, packagingLabel: 'Blister Pack', characterDesc: DESC_WARRIOR,
-    falCalls: 2, visualCheck: 'Most complex and detailed output; figurine and packaging both populated',
+    falCalls: 3, visualCheck: 'Complex pose and rich base; figurine and packaging both populated',
   }),
-  T('XP-07', '9 — Cross-Product', 'P2', 'All sliders at min', {
-    brand: 'ichigo', attitude: 0, pose: 0, baseComplexity: 0, baseDesc: '',
+  T('XP-07', '8 — Cross-Product', 'P2', 'Minimal — empty pose and base', {
+    brand: 'ichigo', posePrompt: '', baseHint: '',
     packaging: false, characterDesc: DESC_WARRIOR,
-    falCalls: 1, visualCheck: 'Minimal clean figurine; fastest generation',
+    falCalls: 2, visualCheck: 'AI chooses pose and base freely; minimal directives',
   }),
-  T('XP-08', '9 — Cross-Product', 'P2', 'Ichigo + art ref + package refs', {
-    skip: SKIP_REFS, falCalls: 2,
-    visualCheck: 'Figurine uses art style + Ichigo eyes; packaging mockup incorporates logos',
+  T('XP-08', '8 — Cross-Product', 'P2', 'Ichigo + art ref + package refs', {
+    skip: SKIP_REFS, falCalls: 3,
+    visualCheck: 'Figurine uses art style; Ichigo eyes in Pass 2; packaging mockup incorporates logos',
   }),
 
-  // ── Section 10 — Input Validation & Edge Cases ────────────────────────────
+  // ── Section 9 — Input Validation & Edge Cases ────────────────────────────
 
-  T('EG-01', '10 — Edge Cases', 'P1', 'Empty character description', {
+  T('EG-01', '9 — Edge Cases', 'P1', 'Empty character description', {
     skip: SKIP_UI, falCalls: 0, visualCheck: 'Generate button disabled when description is empty',
   }),
-  T('EG-02', '10 — Edge Cases', 'P2', 'Max-length description (600 chars)', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 1,
+  T('EG-02', '9 — Edge Cases', 'P2', 'Max-length description (600 chars)', {
+    brand: 'ichigo', style: 'realistic',
     characterDesc: ('a brave warrior in gleaming golden armor with a flowing crimson cape, wielding a massive enchanted sword that crackles with blue lightning, standing atop a crumbling stone parapet at dusk with a stormy sky behind and ravens circling overhead — their eyes glow a faint violet and their expression carries the weight of ten thousand battles fought and a thousand more yet to come').slice(0, MAX_DESC_LENGTH),
-    falCalls: 1, visualCheck: 'Accepted and generates correctly; rich description elements visible',
+    falCalls: 2, visualCheck: 'Accepted and generates correctly; rich description elements visible',
   }),
-  T('EG-03', '10 — Edge Cases', 'P1', 'Description with special characters', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 0,
+  T('EG-03', '9 — Edge Cases', 'P1', 'Description with special characters', {
+    brand: 'ichigo', style: 'realistic',
     characterDesc: 'a warrior with <fierce> energy and "bold" determination & an unyielding spirit',
-    falCalls: 1, visualCheck: 'Generation proceeds; no crash from angle brackets or quotes in description',
+    falCalls: 2, visualCheck: 'Generation proceeds; no crash from angle brackets or quotes in description',
   }),
-  T('EG-04', '10 — Edge Cases', 'P2', 'Very short description', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 0,
+  T('EG-04', '9 — Edge Cases', 'P2', 'Very short description', {
+    brand: 'ichigo', style: 'realistic',
     characterDesc: 'cat',
-    falCalls: 1, visualCheck: 'Generates a minimal cat figurine from single-word description',
+    falCalls: 2, visualCheck: 'Generates a minimal cat figurine from single-word description',
   }),
-  T('EG-05', '10 — Edge Cases', 'P2', 'Base description at max length (100 chars)', {
-    brand: 'ichigo', style: 'realistic', attitude: 2, pose: 0, baseComplexity: 1,
+  T('EG-05', '9 — Edge Cases', 'P2', 'Base hint at max length (100 chars)', {
+    brand: 'ichigo', style: 'realistic',
     characterDesc: DESC_WARRIOR,
-    baseDesc: 'ancient stone temple ruins covered in glowing vines with crumbling pillars and scattered artifacts'.slice(0, MAX_FIELD_LENGTH),
-    falCalls: 1, visualCheck: 'Base description accepted and reflected in the figurine base',
+    baseHint: 'ancient stone temple ruins covered in glowing vines with crumbling pillars and scattered artifacts'.slice(0, MAX_FIELD_LENGTH),
+    falCalls: 2, visualCheck: 'Base hint accepted and reflected in the figurine base',
   }),
-  T('EG-06', '10 — Edge Cases', 'P1', 'Session API key reset', {
+  T('EG-06', '9 — Edge Cases', 'P1', 'Session API key reset', {
     skip: SKIP_UI, falCalls: 0, visualCheck: 'Returns to setup screen; re-entry required',
   }),
-  T('EG-07', '10 — Edge Cases', 'P3', 'Generation error shown', {
+  T('EG-07', '9 — Edge Cases', 'P3', 'Generation error shown', {
     skip: SKIP_UI, falCalls: 0,
     visualCheck: 'Error box shown; status step turns red; app not stuck in generating state; can retry',
+  }),
+  T('EG-08', '9 — Edge Cases', 'P2', 'posePrompt at max length (100 chars)', {
+    brand: 'ichigo', style: 'realistic',
+    characterDesc: DESC_WARRIOR,
+    posePrompt: 'charging forward with sword raised, cape trailing behind, feet barely touching the ground'.slice(0, MAX_FIELD_LENGTH),
+    falCalls: 2, visualCheck: 'Max-length pose hint accepted; charging pose visible',
+  }),
+  T('EG-09', '9 — Edge Cases', 'P2', 'posePrompt with special characters', {
+    brand: 'ichigo', style: 'realistic',
+    characterDesc: DESC_WARRIOR,
+    posePrompt: 'arms crossed & chin raised — "defiant" stance',
+    falCalls: 2, visualCheck: 'Generation proceeds; special chars in posePrompt sanitized correctly',
+  }),
+  T('EG-10', '9 — Edge Cases', 'P3', 'Eye pass skipped when EYE_URL absent', {
+    brand: 'ichigo', style: 'realistic',
+    characterDesc: DESC_WARRIOR,
+    falCalls: 1, visualCheck: 'If run without EYE_URL: only 1 call made; no eye pass attempted',
   }),
 ]
 
@@ -626,14 +605,13 @@ async function downloadImage(url, filepath) {
 
 // ── Prompt building ───────────────────────────────────────────────────────────
 
-function buildFigPrompt(tc, hasEyeRef) {
+function buildFigPrompt(tc) {
   try {
     if (tc.promptOverride) return sanitizeInput(tc.promptOverride, MAX_DESC_LENGTH * 4)
-    const safeDesc     = sanitizeInput(tc.characterDesc, MAX_DESC_LENGTH)
-    const safeBaseDesc = sanitizeField(tc.baseDesc || '', MAX_FIELD_LENGTH)
+    const safeDesc = sanitizeInput(tc.characterDesc, MAX_DESC_LENGTH)
     return buildFigurinePrompt(
-      safeDesc, tc.style, tc.animeEnhance, tc.attitude, tc.pose,
-      tc.brand, tc.baseComplexity, safeBaseDesc, hasEyeRef,
+      safeDesc, tc.style, tc.brand, false,
+      sanitizeField(tc.posePrompt), sanitizeField(tc.baseHint),
     )
   } catch (err) {
     throw new Error(`Figurine prompt build failed for ${tc.id}: ${err.message}`)
@@ -645,7 +623,7 @@ function buildPkgPrompt(tc) {
     if (tc.packagingPromptOverride) return sanitizeInput(tc.packagingPromptOverride, MAX_DESC_LENGTH * 4)
     const safeDesc = sanitizeInput(tc.characterDesc, MAX_DESC_LENGTH)
     return buildPackagingPrompt(
-      safeDesc, tc.style, tc.animeEnhance,
+      safeDesc, tc.style,
       tc.packagingLabel, tc.packageColor, tc.packageBgColor,
     )
   } catch (err) {
@@ -658,16 +636,17 @@ function buildPkgPrompt(tc) {
 async function runTest(tc, outDir) {
   const isIchigo  = tc.brand === 'ichigo'
   const hasEyeRef = isIchigo && !!EYE_URL
-  const figPrompt = buildFigPrompt(tc, hasEyeRef)
+  const figPrompt = buildFigPrompt(tc)
 
   // ── DRY RUN ────────────────────────────────────────────────────────────────
   if (DRY_RUN) {
     const line = '─'.repeat(60)
     console.log(`\n${line}`)
     console.log(`[${tc.id}] ${tc.desc}  (${tc.priority})`)
-    console.log(`  brand=${tc.brand}  style=${tc.style}  attitude=${tc.attitude}  pose=${tc.pose}`)
-    console.log(`  baseComplexity=${tc.baseComplexity}  baseDesc="${tc.baseDesc}"`)
-    console.log(`  endpoint=${hasEyeRef || isIchigo ? 'EDIT' : 'GENERATE'}  eyeRef=${hasEyeRef ? 'YES (' + EYE_URL.slice(0, 40) + '…)' : 'NO'}`)
+    console.log(`  brand=${tc.brand}  style=${tc.style}`)
+    console.log(`  posePrompt="${tc.posePrompt}"`)
+    console.log(`  baseHint="${tc.baseHint}"`)
+    console.log(`  Pass1=GENERATE  Pass2=${hasEyeRef ? 'EYE-APPLY (' + EYE_URL.slice(0, 40) + '…)' : 'SKIP (no EYE_URL)'}`)
     console.log()
     console.log('  FIGURINE PROMPT (first 400 chars):')
     console.log('  ' + figPrompt.slice(0, 400).replace(/\n/g, '\n  ') + (figPrompt.length > 400 ? '…' : ''))
@@ -685,20 +664,16 @@ async function runTest(tc, outDir) {
   }
 
   // ── LIVE RUN ───────────────────────────────────────────────────────────────
-  const imageUrls = hasEyeRef ? [EYE_URL] : []
-  const useEdit   = imageUrls.length > 0
 
-  // Step 1 — generate figurine
+  // Pass 1 — generate figurine (text-only, no eye ref)
   const figLabel = `[${tc.id}] figurine`
   process.stdout.write(`  ${figLabel}...`)
   const figResult = await falCall(
-    useEdit ? FAL_EDIT : FAL_GENERATE,
-    useEdit
-      ? { prompt: figPrompt, image_urls: imageUrls, aspect_ratio: '1:1' }
-      : { prompt: figPrompt, aspect_ratio: '1:1' },
+    FAL_GENERATE,
+    { prompt: figPrompt, aspect_ratio: '1:1' },
     figLabel,
   )
-  const figurineUrl = figResult?.data?.images?.[0]?.url
+  let figurineUrl = figResult?.data?.images?.[0]?.url
   if (!figurineUrl) throw new Error(`[${tc.id}] No figurine image URL returned from Fal`)
   console.log(' ✓')
 
@@ -711,9 +686,26 @@ async function runTest(tc, outDir) {
     log.warn(`[${tc.id}] Could not save prompt file: ${err.message}`)
   }
 
+  // Pass 2 — apply Ichigo eye ref (separate Fal edit call, only when EYE_URL available)
+  if (hasEyeRef) {
+    const eyeLabel = `[${tc.id}] eye-apply`
+    process.stdout.write(`  ${eyeLabel}...`)
+    const eyePrompt = buildEyeApplyPrompt()
+    const eyeResult = await falCall(FAL_EDIT, {
+      prompt: eyePrompt,
+      image_urls: [figurineUrl, EYE_URL],
+      aspect_ratio: '1:1',
+    }, eyeLabel)
+    const eyeUrl = eyeResult?.data?.images?.[0]?.url
+    if (!eyeUrl) throw new Error(`[${tc.id}] No eye-apply image URL returned from Fal`)
+    console.log(' ✓')
+    await downloadImage(eyeUrl, join(outDir, `${tc.id}-eye.png`))
+    figurineUrl = eyeUrl  // downstream steps (packaging, refine) use the eye-applied image
+  }
+
   let packagingUrl = null
 
-  // Step 2 — generate packaging (if needed)
+  // Step 3 — generate packaging (if needed)
   if (tc.packaging && tc.packagingLabel) {
     const pkgPrompt = buildPkgPrompt(tc)
     const pkgLabel  = `[${tc.id}] packaging`
@@ -729,7 +721,7 @@ async function runTest(tc, outDir) {
     await downloadImage(packagingUrl, join(outDir, `${tc.id}-pkg.png`))
   }
 
-  // Step 3 — refine (if needed)
+  // Step 4 — refine (if needed)
   if (tc.refineWith) {
     const refTarget  = tc.refineTarget || 'figurine'
     const refSrcUrl  = refTarget === 'packaging' ? packagingUrl : figurineUrl
@@ -742,10 +734,11 @@ async function runTest(tc, outDir) {
     // Save a copy of the pre-refine image for easy before/after comparison
     await downloadImage(refSrcUrl, join(outDir, `${tc.id}${origSuffix}.png`))
 
+    const refInstruction = `Make only this one targeted change and preserve everything else in the image exactly as it appears: ${tc.refineWith}`
     const refLabel = `[${tc.id}] refine ${refTarget}`
     process.stdout.write(`  ${refLabel}...`)
     const refResult = await falCall(FAL_EDIT, {
-      prompt: tc.refineWith,
+      prompt: refInstruction,
       image_urls: [refSrcUrl],
       aspect_ratio: refAspect,
     }, refLabel)
@@ -789,7 +782,8 @@ function writeSummary(outDir, results, runnable, skipped) {
     const status = !r ? '?' : r.status === 'pass' ? '✓' : r.status === 'fail' ? '✗' : '~'
     const files = [
       `[fig](${tc.id}.png)`,
-      tc.packaging                          ? `[pkg](${tc.id}-pkg.png)`            : null,
+      tc.brand === 'ichigo' && EYE_URL                                        ? `[eye](${tc.id}-eye.png)` : null,
+      tc.packaging                                                             ? `[pkg](${tc.id}-pkg.png)` : null,
       tc.refineWith && tc.refineTarget !== 'packaging' ? `[orig](${tc.id}-orig.png) → [refined](${tc.id}-refined.png)` : null,
       tc.refineWith && tc.refineTarget === 'packaging' ? `[pkg-orig](${tc.id}-pkg-orig.png) → [pkg-refined](${tc.id}-pkg-refined.png)` : null,
       tc.refineWith && tc.refineTarget === 'figurine' && tc.packaging ? `[pkg-unchanged](${tc.id}-pkg-unchanged.png)` : null,
@@ -809,8 +803,9 @@ function writeSummary(outDir, results, runnable, skipped) {
   }
 
   if (!DRY_RUN && EYE_URL === '') {
-    lines.push(``, `## ⚠ Ichigo Eye Reference`, ``)
-    lines.push(`Ichigo brand tests in this run generated WITHOUT the eye PDF reference (no ICHIGO_EYE_URL was set).`)
+    lines.push(``, `## Ichigo Eye Reference`, ``)
+    lines.push(`Ichigo brand tests in this run generated WITHOUT the eye reference (no ICHIGO_EYE_URL was set).`)
+    lines.push(`Pass 2 (eye apply) was skipped for all Ichigo tests — only Pass 1 (text-only figurine) ran.`)
     lines.push(`To get full eye-quality results: run \`ICHIGO_EYE_URL=<url> node test-harness.mjs\``)
     lines.push(`Pre-upload the eye ref image once to Fal storage and store the resulting URL in that env var.`)
   }
@@ -862,10 +857,11 @@ async function main() {
   console.log(`  Fal cost : ${totalFalCalls} calls × $${COST_PER_CALL} = $${totalCost}`)
 
   if (EYE_URL) {
-    console.log(`  Eye ref  : PROVIDED — Ichigo brand tests will use the eye reference`)
+    console.log(`  Eye ref  : PROVIDED — Ichigo Pass 2 eye-apply will run for each Ichigo test`)
   } else {
-    console.log(`  Eye ref  : NONE — Ichigo tests will generate without eye PDF reference`)
+    console.log(`  Eye ref  : NONE — Ichigo Pass 2 eye-apply will be skipped (text-only Pass 1 only)`)
     console.log(`             Set ICHIGO_EYE_URL env var or --ichigo-eye-url to enable`)
+    console.log(`             falCalls counts assume eye pass runs; actual calls will be fewer`)
   }
   console.log()
 

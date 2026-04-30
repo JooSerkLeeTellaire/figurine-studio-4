@@ -45,7 +45,7 @@ All API keys are entered by the user at first launch and stored in their browser
 
 ## What it does
 
-1. **Figurine generation** — describe a character, pick a pose and style, optionally upload art references. The app builds a detailed prompt and calls Fal.ai to generate a figurine image.
+1. **Figurine generation** — describe a character, describe a pose, choose a style, and optionally configure a base description; optionally upload art references. The app assembles a prompt from these three free-text inputs (character description, pose, and base) and calls Fal.ai to generate a figurine image.
 2. **Ichigo eye pass** — for Ichigo brand figurines, a second Fal.ai call applies the proprietary Ichigo teardrop eye design from a bundled PDF reference.
 3. **Packaging (post-generation)** — after the figurine is ready, click **Generate Packaging** in the output panel to generate three additional outputs that all tie together around the same figurine image: Package Copy (text via OpenRouter), Packaging Spec (flat cutout design using the bundled packaging PDF), and Packaging Mockup (folded Window Box with the figurine inside). Configure colors and logo refs in the sidebar before clicking.
 4. **Refine & Tweak** — every image output can be refined via a text prompt (one more Fal.ai call) or tweaked in a canvas editor (free — uploads the result to Fal storage).
@@ -101,7 +101,7 @@ See `USER_GUIDE.md` for the end-user guide covering API key setup, Fal.ai/OpenRo
 | Step | What happens | Fal calls |
 | --- | --- | --- |
 | (Ichigo only) Upload references | Eye PDF rendered to PNG and uploaded to Fal storage | 0 |
-| Generating figurine | Text-only or edit endpoint depending on whether art refs are present | 1 |
+| Generating figurine | Prompt assembled from character description, pose, and base inputs; text-only or edit endpoint depending on whether art refs are present | 1 |
 | (Ichigo only) Applying Ichigo eyes | Second edit call: `[figurineUrl, ichigoEyeUrl]` | 1 |
 
 **Total: 1 call (PM) or 2 calls (Ichigo)**

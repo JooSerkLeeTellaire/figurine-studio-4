@@ -2,13 +2,13 @@ import { describe, it, expect } from 'vitest'
 import {
   sanitizeInput,
   sanitizeField,
-  buildBaseDirective,
+  isValidDescription,
   buildFigurinePrompt,
   buildFigurinePromptArtRef,
   buildEyeApplyPrompt,
   buildPackagingPrompt,
-  BASE_COMPLEXITY_LEVELS,
-  BASE_COMPLEXITY_DESCS,
+  DEFAULT_POSE,
+  DEFAULT_BASE,
   MAX_DESC_LENGTH,
   MAX_FIELD_LENGTH,
 } from './utils.js'
@@ -44,7 +44,6 @@ describe('sanitizeInput', () => {
   })
 
   it('strips non-printable control characters', () => {
-    // \x01 (SOH) and \x1F (US) should be stripped; \t and \n preserved
     const input = 'hello\x01world\x1Ffoo'
     expect(sanitizeInput(input)).toBe('helloworldfoo')
   })
@@ -97,39 +96,74 @@ describe('sanitizeField', () => {
   })
 })
 
-// ── buildBaseDirective ────────────────────────────────────────────────────────
+// ── isValidDescription ────────────────────────────────────────────────────────
 
-describe('buildBaseDirective', () => {
-  it('includes complexity description when no custom desc is given', () => {
-    const result = buildBaseDirective(0, '')
-    expect(result).toContain(BASE_COMPLEXITY_DESCS[0])
-    expect(result).toContain('Base design:')
+describe('isValidDescription', () => {
+  it('accepts a normal character description', () => {
+    expect(isValidDescription('Harley Quinn from Batman')).toBe(true)
   })
 
-  it('includes custom description when provided', () => {
-    const result = buildBaseDirective(1, 'snowy mountain peak')
-    expect(result).toContain('snowy mountain peak')
-    expect(result).toContain(BASE_COMPLEXITY_DESCS[1])
+  it('accepts a single well-known name', () => {
+    expect(isValidDescription('Batman')).toBe(true)
   })
 
-  it('ignores whitespace-only custom descriptions', () => {
-    const result = buildBaseDirective(2, '   ')
-    expect(result).not.toContain('   ')
-    expect(result).toContain(BASE_COMPLEXITY_DESCS[2])
+  it('accepts a short but valid description', () => {
+    expect(isValidDescription('Iron Man')).toBe(true)
   })
 
-  it('trims whitespace from the custom description', () => {
-    const result = buildBaseDirective(0, '  city rooftop  ')
-    expect(result).toContain('city rooftop')
-    expect(result).not.toMatch(/^\s|\s$/)
+  it('rejects null', () => {
+    expect(isValidDescription(null)).toBe(false)
   })
 
-  it('produces a valid directive for every complexity level', () => {
-    BASE_COMPLEXITY_LEVELS.forEach((_, i) => {
-      const result = buildBaseDirective(i, '')
-      expect(result.length).toBeGreaterThan(0)
-      expect(result).toContain(BASE_COMPLEXITY_DESCS[i])
-    })
+  it('rejects undefined', () => {
+    expect(isValidDescription(undefined)).toBe(false)
+  })
+
+  it('rejects empty string', () => {
+    expect(isValidDescription('')).toBe(false)
+  })
+
+  it('rejects whitespace-only string', () => {
+    expect(isValidDescription('   ')).toBe(false)
+  })
+
+  it('rejects strings shorter than 4 characters', () => {
+    expect(isValidDescription('abc')).toBe(false)
+    expect(isValidDescription('hi')).toBe(false)
+  })
+
+  it('rejects strings with no vowels', () => {
+    expect(isValidDescription('jkjk')).toBe(false)
+    expect(isValidDescription('bcdfgh')).toBe(false)
+  })
+
+  it('rejects strings with 4 or more consecutive identical characters', () => {
+    expect(isValidDescription('aaaa warrior')).toBe(false)
+    expect(isValidDescription('hellooooo')).toBe(false)
+  })
+
+  it('accepts strings with up to 3 consecutive identical characters', () => {
+    expect(isValidDescription('aaa warrior')).toBe(true)
+  })
+
+  it('rejects numeric-only strings', () => {
+    expect(isValidDescription('12345')).toBe(false)
+  })
+})
+
+// ── DEFAULT_POSE / DEFAULT_BASE ───────────────────────────────────────────────
+
+describe('DEFAULT_POSE', () => {
+  it('is a non-empty string', () => {
+    expect(typeof DEFAULT_POSE).toBe('string')
+    expect(DEFAULT_POSE.length).toBeGreaterThan(0)
+  })
+})
+
+describe('DEFAULT_BASE', () => {
+  it('is a non-empty string', () => {
+    expect(typeof DEFAULT_BASE).toBe('string')
+    expect(DEFAULT_BASE.length).toBeGreaterThan(0)
   })
 })
 
@@ -139,66 +173,61 @@ describe('buildFigurinePrompt', () => {
   const defaults = {
     desc: 'a samurai warrior',
     style: 'realistic',
-    animeEnhance: false,
-    attitude: 2,   // Confident
-    pose: 0,       // Standing
     brandStyle: 'ichigo',
-    baseComplexity: 1,
-    baseDesc: '',
+    withEyeRef: false,
+    posePrompt: '',
+    baseHint: '',
   }
 
   const build = (overrides = {}) => {
     const o = { ...defaults, ...overrides }
-    return buildFigurinePrompt(o.desc, o.style, o.animeEnhance, o.attitude, o.pose, o.brandStyle, o.baseComplexity, o.baseDesc)
+    return buildFigurinePrompt(o.desc, o.style, o.brandStyle, o.withEyeRef, o.posePrompt, o.baseHint)
   }
 
   it('includes the character description', () => {
     expect(build()).toContain('a samurai warrior')
   })
 
-  it('includes the pose prompt text', () => {
-    // pose 0 = Standing
-    expect(build()).toContain('classic upright neutral stance')
+  it('includes pose text when posePrompt is provided', () => {
+    expect(build({ posePrompt: 'arms folded' })).toContain('Pose: arms folded')
   })
 
-  it('includes the attitude prompt text', () => {
-    // attitude 2 = Confident
-    expect(build()).toContain('composed and assured stance')
+  it('omits pose section when posePrompt is empty', () => {
+    expect(build({ posePrompt: '' })).not.toContain('Pose:')
   })
 
-  it('includes the base directive', () => {
-    expect(build({ baseDesc: 'volcano crater' })).toContain('volcano crater')
+  it('includes base hint text directly when provided', () => {
+    expect(build({ baseHint: 'volcano crater' })).toContain('Base: volcano crater')
   })
 
-  it('returns a realistic-style prompt for style=realistic with ichigo brand', () => {
+  it('omits base section when baseHint is empty', () => {
+    expect(build({ baseHint: '' })).not.toContain('Base:')
+  })
+
+  it('returns a realistic-style prompt for style=realistic', () => {
     const result = build({ style: 'realistic' })
-    expect(result).toContain('product photograph')
+    expect(result).toMatch(/product photograph/i)
     expect(result).not.toContain('concept illustration')
   })
 
-  it('returns an artwork-style prompt for style=artwork with ichigo brand', () => {
+  it('returns an artwork-style prompt for style=artwork', () => {
     const result = build({ style: 'artwork' })
     expect(result).toContain('concept illustration')
-    expect(result).not.toContain('product photograph')
+    expect(result).not.toMatch(/product photograph/i)
   })
 
-  it('includes the anime directive when animeEnhance is true', () => {
-    expect(build({ animeEnhance: true })).toContain('Anime direction:')
+  it('uses Chibi anime directive for ichigo brand', () => {
+    expect(build()).toContain('Chibi proportions')
   })
 
-  it('excludes the anime directive when animeEnhance is false', () => {
-    expect(build({ animeEnhance: false })).not.toContain('Anime direction:')
+  it('specifies matte surface finish for ichigo brand', () => {
+    expect(build()).toContain('matte painted surface finish')
   })
 
   it('uses Precious Moments directive for precious_moments brand', () => {
     const result = build({ brandStyle: 'precious_moments' })
     expect(result).toContain('Precious Moments')
-    expect(result).not.toContain('Chibi-inspired')
-  })
-
-  it('does not include anime directive for precious_moments brand even with animeEnhance', () => {
-    const result = build({ brandStyle: 'precious_moments', animeEnhance: true })
-    expect(result).not.toContain('Anime direction:')
+    expect(result).not.toContain('Chibi proportions')
   })
 
   it('uses artwork template for precious_moments + artwork style', () => {
@@ -212,7 +241,7 @@ describe('buildFigurinePrompt', () => {
     expect(build({ brandStyle: 'precious_moments' })).toContain('resin')
   })
 
-  it('leads with a single-piece resin-cast framing for all style/brand combos', () => {
+  it('leads with single-piece resin-cast framing for all style/brand combos', () => {
     const combos = [
       {},
       { style: 'artwork' },
@@ -220,282 +249,75 @@ describe('buildFigurinePrompt', () => {
       { brandStyle: 'precious_moments', style: 'artwork' },
     ]
     combos.forEach(override => {
-      const result = build(override)
-      expect(result.startsWith('Single-piece resin-cast')).toBe(true)
+      expect(build(override).startsWith('Single-piece resin-cast')).toBe(true)
     })
   })
 
-  it('prohibits floating elements in all style/brand combos', () => {
-    const result = build()
-    expect(result).toContain('no floating parts')
-    expect(result).toContain('No floating elements anywhere')
+  it('prohibits floating elements', () => {
+    expect(build()).toContain('no floating parts')
+    expect(build()).toContain('No floating elements anywhere')
   })
 
   it('requires all elements to connect to body or base', () => {
     expect(build()).toContain('physically connected to body or base')
   })
 
-  it('prohibits unsupported weapons and held props', () => {
-    expect(build()).toContain('at least one other support point')
-  })
-
-  it('prohibits unsupported extended limbs', () => {
-    expect(build()).toContain('connect back to the torso')
-  })
-
-  it('requires flowing fabric to drape to the base', () => {
-    expect(build()).toContain('merge solidly into the base')
-  })
-
-  it('prohibits impossibly thin features', () => {
-    expect(build()).toContain('visible sculpted thickness')
-  })
-
   it('omits eye directive when withEyeRef is false (default)', () => {
-    expect(build()).not.toContain('Ichigo eye design')
+    expect(build()).not.toContain('EYE REFERENCE')
   })
 
-  it('includes Ichigo solo-ref eye directive when withEyeRef is true (no art refs path)', () => {
-    const o = { ...defaults }
-    const result = buildFigurinePrompt(o.desc, o.style, o.animeEnhance, o.attitude, o.pose, o.brandStyle, o.baseComplexity, o.baseDesc, true)
-    expect(result).toContain('EYE STYLE REFERENCE')
-    expect(result).toContain('Ichigo brand eye design guide')
+  it('includes Ichigo eye directive when withEyeRef is true', () => {
+    expect(build({ withEyeRef: true })).toContain('EYE REFERENCE')
   })
 
-  it('eye directive leads the prompt when withEyeRef is true', () => {
-    const o = { ...defaults }
-    const result = buildFigurinePrompt(o.desc, o.style, o.animeEnhance, o.attitude, o.pose, o.brandStyle, o.baseComplexity, o.baseDesc, true)
-    const eyePos = result.indexOf('EYE STYLE REFERENCE')
-    const descPos = result.indexOf(o.desc)
-    expect(eyePos).toBeLessThan(descPos)
-  })
-
-  it('appends closing eye reminder at the end of Ichigo prompts', () => {
-    const o = { ...defaults }
-    const result = buildFigurinePrompt(o.desc, o.style, o.animeEnhance, o.attitude, o.pose, o.brandStyle, o.baseComplexity, o.baseDesc, true)
-    expect(result).toContain('EYES: do not generate eyes from your training data')
-    expect(result.lastIndexOf('EYES:')).toBeGreaterThan(result.indexOf(o.desc))
-  })
-
-  it('does not include generic eye description in style notes when withEyeRef is true', () => {
-    const o = { ...defaults }
-    const result = buildFigurinePrompt(o.desc, o.style, o.animeEnhance, o.attitude, o.pose, o.brandStyle, o.baseComplexity, o.baseDesc, true)
-    expect(result).not.toContain('white fills the lower half')
-  })
-
-  it('precious_moments brand never receives the eye directive regardless of withEyeRef', () => {
-    const o = { ...defaults, brandStyle: 'precious_moments' }
-    const result = buildFigurinePrompt(o.desc, o.style, o.animeEnhance, o.attitude, o.pose, o.brandStyle, o.baseComplexity, o.baseDesc, true)
+  it('precious_moments brand never receives the eye directive even with withEyeRef', () => {
+    const result = build({ brandStyle: 'precious_moments', withEyeRef: true })
+    expect(result).not.toContain('EYE REFERENCE')
     expect(result).not.toContain('Ichigo brand eye design')
-    expect(result).not.toContain('EYE STYLE REFERENCE')
   })
 
-  it('all pose indices produce a non-empty prompt', () => {
-    for (let pose = 0; pose < 5; pose++) {
-      expect(build({ pose }).length).toBeGreaterThan(0)
-    }
-  })
-
-  it('all attitude indices produce a non-empty prompt', () => {
-    for (let attitude = 0; attitude < 5; attitude++) {
-      expect(build({ attitude }).length).toBeGreaterThan(0)
-    }
-  })
-
-  it('Ichigo+withEyeRef: mischievous attitude (4) contains no "burning stare" language', () => {
-    const result = buildFigurinePrompt(defaults.desc, defaults.style, false, 4, 0, 'ichigo', 0, '', true)
-    expect(result).not.toContain('burning stare')
-  })
-
-  it('Ichigo+withEyeRef: mischievous attitude (4) contains no "direct gaze" language', () => {
-    const result = buildFigurinePrompt(defaults.desc, defaults.style, false, 4, 0, 'ichigo', 0, '', true)
-    expect(result).not.toContain('direct gaze')
-  })
-
-  it('Ichigo+withEyeRef: serene attitude (0) contains no "dreamy gaze" language', () => {
-    const result = buildFigurinePrompt(defaults.desc, defaults.style, false, 0, 0, 'ichigo', 0, '', true)
-    expect(result).not.toContain('dreamy gaze')
-  })
-
-  it('Ichigo+withEyeRef: all attitudes contain no gaze/stare language', () => {
-    const gazeTerms = ['stare', 'gaze', 'eye-direction']
-    for (let attitude = 0; attitude < 5; attitude++) {
-      const result = buildFigurinePrompt(defaults.desc, defaults.style, false, attitude, 0, 'ichigo', 0, '', true)
-      gazeTerms.forEach(term => {
-        // Allow "gaze" only inside the eye directive sections, not in the attitude portion
-        // Check the attitude section doesn't contain stare/gaze by verifying the ICHIGO_ATTITUDES prompts are used
-        const attitudeSectionStart = result.indexOf('Attitude and expression:')
-        const attitudeSectionEnd = result.indexOf('.', attitudeSectionStart)
-        const attitudeSection = result.slice(attitudeSectionStart, attitudeSectionEnd)
-        expect(attitudeSection).not.toContain(term)
-      })
-    }
-  })
-
-  it('Ichigo without withEyeRef: mischievous attitude uses ICHIGO_ATTITUDES (no stare language)', () => {
-    const result = buildFigurinePrompt(defaults.desc, defaults.style, false, 4, 0, 'ichigo', 0, '', false)
-    expect(result).not.toContain('burning stare')
-    expect(result).toContain('playful grin')
-  })
-
-  it('Ichigo without withEyeRef: does not include eye reference directive', () => {
-    const result = buildFigurinePrompt(defaults.desc, defaults.style, false, 0, 0, 'ichigo', 0, '', false)
-    expect(result).not.toContain('IMAGE ROLES')
-    expect(result).not.toContain('EYE STYLE REFERENCE')
-  })
-})
-
-// ── Test Plan — PO-02: prompt reflects current settings ───────────────────────
-// These tests assert that changing a control actually changes the prompt,
-// making them resistant to mutations that remove the pose/attitude lookup.
-
-describe('Test Plan PO-02 — prompt is unique per pose and attitude', () => {
-  it('each of the 5 poses produces a distinct figurine prompt', () => {
-    const prompts = [0, 1, 2, 3, 4].map(pose =>
-      buildFigurinePrompt('a warrior', 'realistic', false, 2, pose, 'ichigo', 1, '')
-    )
-    expect(new Set(prompts).size).toBe(5)
-  })
-
-  it('each of the 5 attitudes produces a distinct figurine prompt', () => {
-    const prompts = [0, 1, 2, 3, 4].map(attitude =>
-      buildFigurinePrompt('a warrior', 'realistic', false, attitude, 0, 'ichigo', 1, '')
-    )
-    expect(new Set(prompts).size).toBe(5)
-  })
-
-  it('each of the 4 base complexity levels produces a distinct prompt', () => {
-    const prompts = [0, 1, 2, 3].map(base =>
-      buildFigurinePrompt('a warrior', 'realistic', false, 2, 0, 'ichigo', base, '')
-    )
-    expect(new Set(prompts).size).toBe(4)
-  })
-
-  it('art-ref path: each of the 5 poses produces a distinct prompt', () => {
-    const prompts = [0, 1, 2, 3, 4].map(pose =>
-      buildFigurinePromptArtRef('a warrior', 2, pose, false, 'ichigo', 1, '')
-    )
-    expect(new Set(prompts).size).toBe(5)
-  })
-
-  it('art-ref path: each of the 5 attitudes produces a distinct prompt', () => {
-    const prompts = [0, 1, 2, 3, 4].map(attitude =>
-      buildFigurinePromptArtRef('a warrior', attitude, 0, false, 'ichigo', 1, '')
-    )
-    expect(new Set(prompts).size).toBe(5)
-  })
-
-  it('non-art-ref and art-ref paths produce different prompts for the same inputs', () => {
-    const noRef = buildFigurinePrompt('a warrior', 'realistic', false, 2, 0, 'ichigo', 1, '')
-    const artRef = buildFigurinePromptArtRef('a warrior', 2, 0, false, 'ichigo', 1, '')
-    expect(noRef).not.toBe(artRef)
-  })
-})
-
-// ── Test Plan — EG-02 / EG-03 / EG-04 / EG-05: edge case inputs ──────────────
-
-describe('Test Plan EG-02 — 600-char description is accepted', () => {
-  it('sanitizeInput preserves a exactly-MAX_DESC_LENGTH string unchanged', () => {
-    const longDesc = 'a'.repeat(MAX_DESC_LENGTH)
-    expect(sanitizeInput(longDesc, MAX_DESC_LENGTH)).toHaveLength(MAX_DESC_LENGTH)
-  })
-
-  it('buildFigurinePrompt with a 600-char description produces a non-empty prompt', () => {
-    const longDesc = 'a brave hero '.repeat(50).slice(0, MAX_DESC_LENGTH)
-    const prompt = buildFigurinePrompt(longDesc, 'realistic', false, 2, 0, 'ichigo', 1, '')
-    expect(prompt.length).toBeGreaterThan(0)
-    expect(prompt).toContain(longDesc.slice(0, 20))
-  })
-})
-
-describe('Test Plan EG-03 — special characters do not break prompt building', () => {
-  it('sanitizeInput strips control characters from a string containing angle brackets', () => {
-    // Angle brackets are printable — they pass through. Control chars are stripped.
-    const input = '<script>\x01alert(1)\x1F</script>'
-    const result = sanitizeInput(input)
-    expect(result).not.toMatch(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/)
-    expect(result).toContain('<script>')
-  })
-
-  it('buildFigurinePrompt does not throw when description contains HTML-like special chars', () => {
-    const desc = 'a warrior with <angle> "quotes" and \'apostrophes\' & ampersand'
-    expect(() => buildFigurinePrompt(desc, 'realistic', false, 2, 0, 'ichigo', 1, '')).not.toThrow()
-  })
-
-  it('buildFigurinePrompt includes the special-char description verbatim in the output', () => {
-    const desc = 'a warrior with <horns> and "fierce" eyes'
-    const prompt = buildFigurinePrompt(desc, 'realistic', false, 2, 0, 'ichigo', 1, '')
-    expect(prompt).toContain(desc)
-  })
-})
-
-describe('Test Plan EG-04 — very short description works', () => {
-  it('buildFigurinePrompt with a single-word description produces a valid prompt', () => {
-    const prompt = buildFigurinePrompt('cat', 'realistic', false, 2, 0, 'ichigo', 1, '')
-    expect(prompt).toContain('cat')
-    expect(prompt.length).toBeGreaterThan(50)
-  })
-})
-
-describe('Test Plan EG-05 — base description at max field length is accepted', () => {
-  it('sanitizeField preserves a MAX_FIELD_LENGTH-char base description', () => {
-    const longBaseDesc = 'x'.repeat(MAX_FIELD_LENGTH)
-    expect(sanitizeField(longBaseDesc, MAX_FIELD_LENGTH)).toHaveLength(MAX_FIELD_LENGTH)
-  })
-
-  it('buildBaseDirective with a 100-char base description includes it in the output', () => {
-    const longBaseDesc = 'ancient stone temple '.repeat(5).slice(0, MAX_FIELD_LENGTH)
-    const directive = buildBaseDirective(1, longBaseDesc)
-    expect(directive).toContain(longBaseDesc.trim())
+  it('different pose prompts produce distinct outputs', () => {
+    const a = build({ posePrompt: 'arms folded' })
+    const b = build({ posePrompt: 'leaping forward' })
+    expect(a).not.toBe(b)
   })
 })
 
 // ── buildFigurinePromptArtRef ─────────────────────────────────────────────────
 
 describe('buildFigurinePromptArtRef', () => {
+  const defaults = {
+    desc: 'a fox spirit',
+    style: 'realistic',
+    brandStyle: 'ichigo',
+    withEyeRef: false,
+    posePrompt: '',
+    baseHint: '',
+  }
+
   const build = (overrides = {}) => {
-    const o = {
-      desc: 'a fox spirit',
-      attitude: 1,
-      pose: 2,
-      animeEnhance: false,
-      brandStyle: 'ichigo',
-      baseComplexity: 0,
-      baseDesc: '',
-      ...overrides,
-    }
-    return buildFigurinePromptArtRef(o.desc, o.attitude, o.pose, o.animeEnhance, o.brandStyle, o.baseComplexity, o.baseDesc)
+    const o = { ...defaults, ...overrides }
+    return buildFigurinePromptArtRef(o.desc, o.style, o.brandStyle, o.withEyeRef, o.posePrompt, o.baseHint)
   }
 
   it('includes the character description', () => {
     expect(build()).toContain('a fox spirit')
   })
 
-  it('includes pose and attitude prompt text', () => {
-    // pose 2 = Heroic, attitude 1 = Gentle
-    expect(build()).toContain('powerful wide stance')
-    expect(build()).toContain('warm friendly expression')
+  it('includes pose text when posePrompt is provided', () => {
+    expect(build({ posePrompt: 'crouching low' })).toContain('Pose: crouching low')
   })
 
-  it('includes the anime directive when animeEnhance is true', () => {
-    expect(build({ animeEnhance: true })).toContain('Anime direction:')
+  it('omits pose section when posePrompt is empty', () => {
+    expect(build({ posePrompt: '' })).not.toContain('Pose:')
   })
 
-  it('excludes the anime directive when animeEnhance is false', () => {
-    expect(build({ animeEnhance: false })).not.toContain('Anime direction:')
+  it('includes base hint when provided', () => {
+    expect(build({ baseHint: 'enchanted forest floor' })).toContain('Base: enchanted forest floor')
   })
 
   it('uses Precious Moments style for precious_moments brand', () => {
     expect(build({ brandStyle: 'precious_moments' })).toContain('Precious Moments style')
-  })
-
-  it('does not include anime directive for precious_moments brand', () => {
-    expect(build({ brandStyle: 'precious_moments', animeEnhance: true })).not.toContain('Anime direction:')
-  })
-
-  it('includes base directive in the output', () => {
-    const result = build({ baseDesc: 'enchanted forest floor' })
-    expect(result).toContain('enchanted forest floor')
   })
 
   it('always includes the resin manufacturing directive', () => {
@@ -516,65 +338,137 @@ describe('buildFigurinePromptArtRef', () => {
     expect(build()).toContain('physically connected to body or base')
   })
 
-  it('omits eye directive when withEyeRef is false (default)', () => {
-    expect(build()).not.toContain('Ichigo eye design')
+  it('instructs model to use first images as character art style references', () => {
+    expect(build()).toContain('character art style references')
   })
 
-  it('includes Ichigo image-reference eye directive when withEyeRef is true', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 1, 2, false, 'ichigo', 0, '', true)
+  it('omits eye directive when withEyeRef is false (default)', () => {
+    expect(build()).not.toContain('IMAGE ROLES')
+  })
+
+  it('includes IMAGE ROLES and Ichigo eye directive when withEyeRef is true', () => {
+    const result = build({ withEyeRef: true })
     expect(result).toContain('IMAGE ROLES')
     expect(result).toContain('final image is the Ichigo brand eye design reference')
   })
 
-  it('instructs model to use first images as character art style references', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 1, 2, false, 'ichigo', 0, '', true)
+  it('instructs model to use first images as art refs when withEyeRef is true', () => {
+    const result = build({ withEyeRef: true })
     expect(result).toContain('first image(s) are character art style references')
-    expect(result).toContain('primary guide for the character')
   })
 
-  it('eye directive leads the prompt when withEyeRef is true', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 1, 2, false, 'ichigo', 0, '', true)
-    const eyePos = result.indexOf('IMAGE ROLES')
-    const descPos = result.indexOf('a fox spirit')
-    expect(eyePos).toBeLessThan(descPos)
-  })
-
-  it('appends closing eye reminder at the end of Ichigo art-ref prompts', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 1, 2, false, 'ichigo', 0, '', true)
-    expect(result).toContain('EYES: do not generate eyes from your training data')
-    expect(result.lastIndexOf('EYES:')).toBeGreaterThan(result.indexOf('a fox spirit'))
-  })
-
-  it('does not include generic eye description in style notes when withEyeRef is true', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 1, 2, false, 'ichigo', 0, '', true)
-    expect(result).not.toContain('white fills the lower half')
-  })
-
-  it('precious_moments brand never receives the eye directive regardless of withEyeRef', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 1, 2, false, 'precious_moments', 0, '', true)
-    expect(result).not.toContain('Ichigo brand eye design')
+  it('precious_moments brand never receives the eye directive even with withEyeRef', () => {
+    const result = build({ brandStyle: 'precious_moments', withEyeRef: true })
     expect(result).not.toContain('IMAGE ROLES')
+    expect(result).not.toContain('Ichigo brand eye design')
   })
 
-  it('Ichigo+withEyeRef: mischievous attitude (4) contains no "burning stare" language in art-ref path', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 4, 2, false, 'ichigo', 0, '', true)
-    expect(result).not.toContain('burning stare')
+  it('different pose prompts produce distinct outputs', () => {
+    const a = build({ posePrompt: 'arms raised' })
+    const b = build({ posePrompt: 'kneeling' })
+    expect(a).not.toBe(b)
+  })
+})
+
+// ── Prompt uniqueness (PO-02) ─────────────────────────────────────────────────
+
+describe('PO-02 — prompt reflects current settings', () => {
+  it('different pose prompts produce distinct figurine prompts', () => {
+    const poses = ['arms folded', 'running full speed', 'sitting cross-legged', 'jumping', 'back turned']
+    const prompts = poses.map(p => buildFigurinePrompt('a warrior', 'realistic', 'ichigo', false, p, ''))
+    expect(new Set(prompts).size).toBe(poses.length)
   })
 
-  it('Ichigo+withEyeRef: mischievous attitude (4) contains no "direct gaze" language in art-ref path', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 4, 2, false, 'ichigo', 0, '', true)
-    expect(result).not.toContain('direct gaze')
+  it('different base hints produce distinct figurine prompts', () => {
+    const hints = ['volcano', 'ocean', 'forest', 'city']
+    const prompts = hints.map(h => buildFigurinePrompt('a warrior', 'realistic', 'ichigo', false, '', h))
+    expect(new Set(prompts).size).toBe(hints.length)
   })
 
-  it('Ichigo+withEyeRef: serene attitude (0) contains no "dreamy gaze" language in art-ref path', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 0, 2, false, 'ichigo', 0, '', true)
-    expect(result).not.toContain('dreamy gaze')
+  it('withEyeRef true vs false produces distinct figurine prompts', () => {
+    const a = buildFigurinePrompt('a warrior', 'realistic', 'ichigo', false, '', '')
+    const b = buildFigurinePrompt('a warrior', 'realistic', 'ichigo', true, '', '')
+    expect(a).not.toBe(b)
   })
 
-  it('Ichigo without withEyeRef: mischievous attitude uses ICHIGO_ATTITUDES (no stare language) in art-ref path', () => {
-    const result = buildFigurinePromptArtRef('a fox spirit', 4, 2, false, 'ichigo', 0, '', false)
-    expect(result).not.toContain('burning stare')
-    expect(result).toContain('playful grin')
+  it('realistic vs artwork style produces distinct figurine prompts', () => {
+    const a = buildFigurinePrompt('a warrior', 'realistic', 'ichigo')
+    const b = buildFigurinePrompt('a warrior', 'artwork', 'ichigo')
+    expect(a).not.toBe(b)
+  })
+
+  it('ichigo vs precious_moments brand produces distinct figurine prompts', () => {
+    const a = buildFigurinePrompt('a warrior', 'realistic', 'ichigo')
+    const b = buildFigurinePrompt('a warrior', 'realistic', 'precious_moments')
+    expect(a).not.toBe(b)
+  })
+
+  it('non-art-ref and art-ref paths produce different prompts for the same inputs', () => {
+    const noRef = buildFigurinePrompt('a warrior', 'realistic', 'ichigo')
+    const artRef = buildFigurinePromptArtRef('a warrior', 'realistic', 'ichigo')
+    expect(noRef).not.toBe(artRef)
+  })
+
+  it('art-ref path: different pose prompts produce distinct prompts', () => {
+    const poses = ['arms folded', 'running full speed', 'sitting cross-legged']
+    const prompts = poses.map(p => buildFigurinePromptArtRef('a warrior', 'realistic', 'ichigo', false, p, ''))
+    expect(new Set(prompts).size).toBe(poses.length)
+  })
+})
+
+// ── Edge cases ────────────────────────────────────────────────────────────────
+
+describe('EG-02 — 600-char description is accepted', () => {
+  it('sanitizeInput preserves an exactly-MAX_DESC_LENGTH string', () => {
+    const longDesc = 'a'.repeat(MAX_DESC_LENGTH)
+    expect(sanitizeInput(longDesc, MAX_DESC_LENGTH)).toHaveLength(MAX_DESC_LENGTH)
+  })
+
+  it('buildFigurinePrompt with a 600-char description produces a non-empty prompt', () => {
+    const longDesc = 'a brave hero '.repeat(50).slice(0, MAX_DESC_LENGTH)
+    const prompt = buildFigurinePrompt(longDesc, 'realistic', 'ichigo')
+    expect(prompt.length).toBeGreaterThan(0)
+    expect(prompt).toContain(longDesc.slice(0, 20))
+  })
+})
+
+describe('EG-03 — special characters do not break prompt building', () => {
+  it('sanitizeInput strips control characters but preserves angle brackets', () => {
+    const input = '<script>\x01alert(1)\x1F</script>'
+    const result = sanitizeInput(input)
+    expect(result).not.toMatch(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/)
+    expect(result).toContain('<script>')
+  })
+
+  it('buildFigurinePrompt does not throw when description contains special chars', () => {
+    const desc = 'a warrior with <angle> "quotes" and \'apostrophes\' & ampersand'
+    expect(() => buildFigurinePrompt(desc, 'realistic', 'ichigo')).not.toThrow()
+  })
+
+  it('buildFigurinePrompt includes the special-char description verbatim', () => {
+    const desc = 'a warrior with <horns> and "fierce" eyes'
+    expect(buildFigurinePrompt(desc, 'realistic', 'ichigo')).toContain(desc)
+  })
+})
+
+describe('EG-04 — very short description works', () => {
+  it('buildFigurinePrompt with a single-word description produces a valid prompt', () => {
+    const prompt = buildFigurinePrompt('cat', 'realistic', 'ichigo')
+    expect(prompt).toContain('cat')
+    expect(prompt.length).toBeGreaterThan(50)
+  })
+})
+
+describe('EG-05 — base hint at max field length is accepted', () => {
+  it('sanitizeField preserves a MAX_FIELD_LENGTH-char base hint', () => {
+    const longHint = 'x'.repeat(MAX_FIELD_LENGTH)
+    expect(sanitizeField(longHint, MAX_FIELD_LENGTH)).toHaveLength(MAX_FIELD_LENGTH)
+  })
+
+  it('buildFigurinePrompt with a 100-char base hint includes it directly in the output', () => {
+    const longHint = 'ancient stone temple '.repeat(5).slice(0, MAX_FIELD_LENGTH).trim()
+    const prompt = buildFigurinePrompt('a warrior', 'realistic', 'ichigo', false, '', longHint)
+    expect(prompt).toContain(`Base: ${longHint}`)
   })
 })
 
@@ -585,16 +479,39 @@ describe('buildEyeApplyPrompt', () => {
     expect(buildEyeApplyPrompt().length).toBeGreaterThan(0)
   })
 
-  it('instructs to replicate the eye design from the reference', () => {
-    expect(buildEyeApplyPrompt()).toContain('eye design')
+  it('returns the same value on every call (pure, deterministic)', () => {
+    expect(buildEyeApplyPrompt()).toBe(buildEyeApplyPrompt())
   })
 
   it('instructs to leave everything else unchanged', () => {
     expect(buildEyeApplyPrompt()).toContain('completely unchanged')
   })
 
-  it('returns the same value on every call (pure, deterministic)', () => {
-    expect(buildEyeApplyPrompt()).toBe(buildEyeApplyPrompt())
+  it('mandates erasing existing eyes as first step', () => {
+    expect(buildEyeApplyPrompt()).toContain('MANDATORY FIRST STEP')
+  })
+
+  it('prohibits drawing over existing eyes', () => {
+    expect(buildEyeApplyPrompt()).toContain('Do not draw over them')
+  })
+
+  it('prohibits original eyes from being visible in the final result', () => {
+    expect(buildEyeApplyPrompt()).toContain('original eyes must not be visible in the final result')
+  })
+
+  it('clarifies the teardrop is the complete eye with no surrounding sclera', () => {
+    expect(buildEyeApplyPrompt()).toContain('no visible sclera surrounding the teardrop')
+  })
+
+  it('forbids filling the eye solid black', () => {
+    expect(buildEyeApplyPrompt()).toContain('must NOT be filled black')
+  })
+
+  it('covers bare face, partial mask, and full face mask cases', () => {
+    const prompt = buildEyeApplyPrompt()
+    expect(prompt).toContain('Bare face, no mask')
+    expect(prompt).toContain('Partial mask')
+    expect(prompt).toContain('Full face mask')
   })
 })
 
@@ -604,7 +521,6 @@ describe('buildPackagingPrompt', () => {
   const defaults = {
     desc: 'a pirate captain',
     style: 'realistic',
-    animeEnhance: false,
     packagingLabel: 'Blister Pack',
     packageColor: '#1d4ed8',
     packageBgColor: '#ffffff',
@@ -612,7 +528,7 @@ describe('buildPackagingPrompt', () => {
 
   const build = (overrides = {}) => {
     const o = { ...defaults, ...overrides }
-    return buildPackagingPrompt(o.desc, o.style, o.animeEnhance, o.packagingLabel, o.packageColor, o.packageBgColor)
+    return buildPackagingPrompt(o.desc, o.style, o.packagingLabel, o.packageColor, o.packageBgColor)
   }
 
   it('includes the packaging label', () => {
@@ -627,13 +543,15 @@ describe('buildPackagingPrompt', () => {
     expect(build()).toContain('#ffffff')
   })
 
-  it('instructs model to use logos and graphic elements from additional references', () => {
+  it('instructs model to use logos from additional references', () => {
     expect(build()).toContain('logos and graphic elements from the additional reference images')
   })
 
-  it('uses a figure/mockup template for realistic style', () => {
-    expect(build({ style: 'realistic' })).toContain('figurine')
-    expect(build({ style: 'realistic' })).not.toContain('illustration artwork')
+  it('uses a figurine mockup template for realistic style', () => {
+    const result = build({ style: 'realistic' })
+    expect(result).toContain('figurine')
+    expect(result).toContain('same sculpt')
+    expect(result).not.toContain('illustration artwork')
   })
 
   it('uses an illustration template for artwork style', () => {
@@ -642,16 +560,22 @@ describe('buildPackagingPrompt', () => {
     expect(result).not.toContain('same sculpt')
   })
 
-  it('appends anime/manga style tag for artwork + animeEnhance', () => {
-    expect(build({ style: 'artwork', animeEnhance: true })).toContain('anime/manga style')
+  it('appends anime/manga style tag for artwork style', () => {
+    expect(build({ style: 'artwork' })).toContain('anime/manga style')
   })
 
-  it('appends anime-style figure tag for realistic + animeEnhance', () => {
-    expect(build({ style: 'realistic', animeEnhance: true })).toContain('anime-style figure')
+  it('appends anime-style figure tag for realistic style', () => {
+    expect(build({ style: 'realistic' })).toContain('anime-style figure')
   })
 
-  it('includes no anime tag when animeEnhance is false', () => {
-    const result = build({ animeEnhance: false })
-    expect(result).not.toContain('anime')
+  it('realistic style: figurine must stay inside the box', () => {
+    const result = build({ style: 'realistic' })
+    expect(result).toContain('fully contained inside the box')
+  })
+
+  it('different colors produce distinct prompts', () => {
+    const a = build({ packageColor: '#ff0000' })
+    const b = build({ packageColor: '#00ff00' })
+    expect(a).not.toBe(b)
   })
 })

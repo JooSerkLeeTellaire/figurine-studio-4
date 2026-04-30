@@ -93,23 +93,33 @@ Good descriptions include:
 
 You can describe original characters too — just describe what they look like.
 
-**Character limit:** 600 characters.
+**Character limit:** 600 characters. The Generate button will be disabled if the description is too short or does not contain recognisable words — enter a real character description to proceed.
 
-### Step 2 — Choose a pose
+### Step 2 — Describe a pose
 
-**Attitude** — a mischievous, hip-cocked stance with an expressive hand gesture. Great for personality-driven characters.
+Type a pose description in the **Pose** field. The field is pre-filled with a default — you can leave it as-is or replace it with anything you like. Examples:
 
-**Action** — a dynamic mid-motion pose: running, leaping, or mid-swing. Great for action heroes and fighters.
+- *"arms folded, weight shifted onto one foot, slight smirk"*
+- *"mid-leap with one arm raised, cape billowing"*
+- *"crouching low, ready to spring forward"*
+- *"hands on hips, chin up, confident stance"*
 
-### Step 3 — Add a base hint (optional)
+Keep it concise — a short phrase describing body language works better than a long paragraph. **Character limit:** 100 characters.
 
-The base is the decorative platform the figurine stands on. Leave this blank and the AI will design a base that matches the character's world. Or type a theme hint — for example: *"Gotham rooftop"*, *"enchanted forest"*, *"neon city"*.
+### Step 3 — Describe the base
 
-**Character limit:** 100 characters.
+Type a base description in the **Base** field. The field is pre-filled with a sensible default. You can leave it, clear it entirely, or replace it with a specific theme. Examples:
+
+- *"A thematically appropriate base that suits the character, not complex to manufacture"* (default)
+- *"Gotham rooftop with gargoyle detail"*
+- *"Enchanted forest floor with mushrooms and roots"*
+- *"Neon city street with puddle reflections"*
+
+Clearing the field omits the base instruction entirely and lets the AI decide freely. **Character limit:** 100 characters.
 
 ### Step 4 — Choose a brand
 
-**Ichigo** — Japanese anime/chibi style. Large expressive eyes with the proprietary Ichigo teardrop eye design applied in a second AI pass. High-gloss collector finish.
+**Ichigo** — Japanese anime/chibi style. Large expressive eyes with the proprietary Ichigo teardrop eye design applied in a second AI pass. Matte collector finish.
 
 **Precious Moments** — soft ceramic porcelain style. Matte pastel palette, gentle wholesome aesthetic.
 
@@ -197,9 +207,9 @@ Figurine Studio does not store your generated images — they are hosted tempora
 
 **Precious Moments works well for soft, wholesome characters.** Ichigo works well for anime-style characters with strong costume designs.
 
-**The Attitude pose tends to work better for character-focused designs.** The Action pose works better when motion or energy is central to the character.
+**The pose field gives you full control.** Type any pose that suits your character — a brief phrase describing body language and energy works best. The pre-filled default is a good starting point if you have no preference.
 
-**Use the Base Hint to ground the character in their world.** A character without a base hint will get a generic themed base; a specific hint ties the figurine to a particular setting.
+**Use the Base field to ground the character in their world.** The default produces a simple thematically appropriate base. Replace it with something specific — a rooftop, a forest floor, a neon street — to tie the figurine to a particular setting. Clear the field to let the AI decide freely.
 
 **Style references make a significant difference.** If you have official art or costume references, uploading them produces much more accurate results than description alone.
 
@@ -212,6 +222,9 @@ Figurine Studio does not store your generated images — they are hosted tempora
 ---
 
 ## 9. Troubleshooting
+
+**The Generate button is disabled even though I typed a description.**
+The app requires a meaningful description of at least 4 characters containing recognisable words. Check that you have not accidentally left a placeholder or test string in the field.
 
 **The app shows "Status unavailable" in the top bar.**
 This indicates Fal.ai's status page could not be reached. This does not necessarily mean the service is down — try generating and see if it works.

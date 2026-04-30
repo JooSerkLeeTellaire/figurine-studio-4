@@ -8,22 +8,12 @@ export const FIGURINE_BRAND_STYLES = [
   { id: 'precious_moments', label: 'Precious Moments' },
 ]
 
-export const POSES = [
-  {
-    id: 'attitude',
-    label: 'Attitude',
-    prompt: 'impish mischievous stance — one hand on hip, the other hand doing exactly ONE of these: open palm pushed outward in a dismissive "talk to the hand" wave, fingers fanned in a breezy flourish, inspecting nails with mock boredom, snapping fingers, twirling a small object, or resting a finger against the cheek with a scheming look — NOT pointing a finger, NOT wagging a finger. Chin tilted up, head cocked slightly to one side. Legs relaxed and casual: ankles loosely crossed, one knee bent inward, or weight shifted entirely to one hip — NOT a wide power stance, NOT feet shoulder-width apart. One eyebrow sharply arched, a wide lopsided smirk that says "I\'ve already won and you don\'t know it yet." Light and impish energy, not heavy dominance',
-  },
-  {
-    id: 'action',
-    label: 'Action',
-    prompt: 'mid-stride run, mid-swing, or mid-leap — at least one foot off the ground, weight shifted forward, limbs extended with visible momentum. NOT a crouch, NOT both feet planted, NOT a static standing pose',
-  },
-]
+export const DEFAULT_POSE = 'Standing, arms folded, weight shifted onto one foot, slight smirk'
+export const DEFAULT_BASE = 'A thematically appropriate base that suits the character, not complex to manufacture'
 
 // ── Style directives ──────────────────────────────────────────────────────────
 
-const CHIBI_ANIME_DIRECTIVE = `Chibi proportions: the head is oversized and round, occupying roughly half the total body height. Body proportions follow the character's natural build: slim trim torso and slender limbs for average or slender characters. If the character is inherently bulky, heavy, or powerfully built (e.g. a sumo wrestler, a powerlifter, The Blob), preserve and reflect their characteristic mass — do not force a slim silhouette. Regardless of build, the chibi head remains oversized relative to the body. Soft rounded face — round cheeks, soft chin, NO angular jaw, NO chiseled features. Large expressive anime eyes. Japanese anime aesthetic throughout. Premium designer collectible quality with a high-gloss painted surface finish.`
+const CHIBI_ANIME_DIRECTIVE = `Chibi proportions: the head is oversized and round, occupying roughly half the total body height. Body proportions follow the character's natural build: slim trim torso and slender limbs for average or slender characters. If the character is inherently bulky, heavy, or powerfully built (e.g. a sumo wrestler, a powerlifter, The Blob), preserve and reflect their characteristic mass — do not force a slim silhouette. Regardless of build, the chibi head remains oversized relative to the body. Soft rounded face — round cheeks, soft chin, NO angular jaw, NO chiseled features. Large expressive anime eyes. Japanese anime aesthetic throughout. Premium designer collectible quality with a matte painted surface finish.`
 
 // Used when the eye reference is the ONLY image (no art refs).
 const ICHIGO_EYE_SOLO = `EYE REFERENCE — The provided image is the Ichigo brand eye design. This is the single most important design constraint in this prompt. MANDATORY: copy the teardrop silhouette exactly from the reference image — do not approximate it from the description alone, do not use the character's canonical eye shape from your training data, no matter how iconic or recognizable it is. The reference shape replaces everything. Eye size: the teardrop must occupy 40–50% of the face height. Follow the path below based on what the character is wearing.
@@ -70,20 +60,23 @@ export function sanitizeField(text, maxLength = MAX_FIELD_LENGTH) {
   return sanitizeInput(text, maxLength).replace(/[\r\n]+/g, ' ')
 }
 
-// ── Prompt builders ───────────────────────────────────────────────────────────
-
-function buildBaseDirective(baseHint) {
-  const hint = baseHint && baseHint.trim()
-  return hint
-    ? `Circular display pedestal base themed with: ${hint} — incorporate environmental details and textures that match that theme.`
-    : `Circular display pedestal base styled to match the character's world and personality — textured surface, environmental props, and details pulled from the character's setting. Not a plain flat disc.`
+// Rejects clearly invalid descriptions: too short, no vowels, or excessive character repetition.
+export function isValidDescription(text) {
+  if (!text || typeof text !== 'string') return false
+  const trimmed = text.trim()
+  if (trimmed.length < 4) return false
+  if (!/[aeiouAEIOU]/.test(trimmed)) return false
+  if (/(.)\1{3,}/i.test(trimmed)) return false
+  return true
 }
+
+// ── Prompt builders ───────────────────────────────────────────────────────────
 
 // Single-pass figurine prompt — no art refs.
 // withEyeRef: the Ichigo eye PDF is included as the sole image_url.
 export function buildFigurinePrompt(desc, style, brandStyle, withEyeRef = false, posePrompt = '', baseHint = '') {
   const poseSection = posePrompt ? ` Pose: ${posePrompt}.` : ''
-  const baseSection = ` Base: ${buildBaseDirective(baseHint)}`
+  const baseSection = baseHint ? ` Base: ${baseHint}.` : ''
 
   if (brandStyle === 'precious_moments') {
     if (style === 'artwork') {
@@ -111,7 +104,7 @@ export function buildFigurinePrompt(desc, style, brandStyle, withEyeRef = false,
 // withEyeRef: Ichigo eye PDF is the LAST entry in image_urls, after the art refs.
 export function buildFigurinePromptArtRef(desc, style, brandStyle, withEyeRef = false, posePrompt = '', baseHint = '') {
   const poseSection = posePrompt ? ` Pose: ${posePrompt}.` : ''
-  const baseSection = ` Base: ${buildBaseDirective(baseHint)}`
+  const baseSection = baseHint ? ` Base: ${baseHint}.` : ''
 
   if (brandStyle === 'precious_moments') {
     return `Single-piece resin-cast collectible figurine — all elements physically connected to body or base, no floating parts. Precious Moments style. The provided image(s) are character art style references — use them as the primary guide for the character's design, colors, and costume. The character: ${desc}.${poseSection}${baseSection} ${PRECIOUS_MOMENTS_DIRECTIVE} ${RESIN_DIRECTIVE}`
@@ -135,12 +128,12 @@ export function buildFigurinePromptArtRef(desc, style, brandStyle, withEyeRef = 
 export function buildEyeApplyPrompt() {
   return `Two images are provided. The first is the figurine to edit. The second is the Ichigo brand eye design reference.
 
-Replace both eyes with the Ichigo design. Completely erase the existing eyes first — do not draw over them.
+Replace both eyes with the Ichigo design. MANDATORY FIRST STEP for all face types: completely erase both existing eyes — remove the iris, pupil, sclera, and socket coloring down to bare skin or mask surface, leaving no trace. Do not draw over them. The original eyes must not be visible in the final result — not partially, not at the edges, not as a ghost beneath the new eyes.
 
-Eye shape: copy the teardrop silhouette from the reference — wide and rounded at the bottom, tapering to a gentle point at the upper-inner corner. Eyes must be large, occupying 40–50% of the face height. Eye interior: copy from the Ichigo reference image — a fine painted border outlines the full teardrop perimeter; the upper pointed portion is the black pupil; the lower rounded portion is the iris, which is distinctly lighter than the pupil and must NOT be filled black. Do not fill the entire eye solid black.
+Eye shape: copy the teardrop silhouette from the reference — wide and rounded at the bottom, tapering to a gentle point at the upper-inner corner. Eyes must be large, occupying 40–50% of the face height. The Ichigo teardrop is the complete eye — it replaces the entire eye structure including the sclera. There is no white of the eye, no visible sclera surrounding the teardrop; the teardrop edge meets skin or mask directly. Eye interior: copy from the Ichigo reference image — a fine painted border outlines the full teardrop perimeter; the upper pointed portion is the black pupil; the lower rounded portion is the iris, which is distinctly lighter than the pupil and must NOT be filled black. Do not fill the entire eye solid black.
 
 How to handle the eye area based on what is present in the first image:
-- Bare face, no mask (human): place the eyes directly on the skin, enlarging the socket area to fit.
+- Bare face, no mask (human): Step 1: Erase both existing eyes completely — remove iris, pupil, sclera, and socket coloring down to bare skin, leaving no trace. Step 2: Enlarge and reshape the socket areas to fit the full Ichigo teardrop. Step 3: Paint the Ichigo teardrop eyes in the cleared sockets.
 - Bare face, no mask (animal, creature, robot, or any non-human character): do not try to fit the Ichigo design into the character's natural eye socket shape. Anthropomorphize the eye area entirely — remove the existing eye structure and replace it with the Ichigo teardrop as the new eye design, positioned where the eyes naturally sit on the face.
 - Partial mask with eye openings (domino mask, eye cutouts): remove the mask, erase the existing eyes from the bare face, paint the full Ichigo teardrop eyes on the bare face — these are NOT human eyes, NOT the character's canonical eyes, forget everything you know about what sits behind this mask. Then cut the mask openings to large teardrop shapes sized to fully expose the painted teardrops, and restore the mask. The opening is cut to fit the teardrop; the teardrop is never shrunk to fit the existing hole.
 - Full face mask with lens elements (e.g. Spiderman, Venom) or no distinct eye area: ignore everything you know about the canonical lens design on this mask — obliterate it entirely, do not morph or modify it. Erase all traces of the existing lens shapes down to bare mask material. In the blank areas, sculpt or paint the Ichigo teardrop silhouette as integrated lens elements in the mask material, occupying 40–50% of face height. The teardrop lens IS the eye — do not paint eyes underneath the mask.

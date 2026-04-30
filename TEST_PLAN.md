@@ -11,14 +11,12 @@
 | --- | --- | --- |
 | Figurine Brand | Ichigo, Precious Moments | 2 |
 | Style | Realistic, Artwork | 2 |
-| Pose | Action, Attitude | 2 |
-| Base Hint | Empty, Provided | 2 |
+| Pose | Free text (pre-filled default) | — |
+| Base | Free text (pre-filled default) | — |
 | Style References | None, 1 ref, Multiple refs | 3 |
 | Packaging | Not generated, Generated (post-figurine) | 2 |
 | Package Colors | Package color, Background color | varies |
 | Package References | 0–4 logos/images | varies |
-
-**Full theoretical permutation count:** 2 × 2 × 2 × 2 × 3 × 2 ≈ **192**
 
 This plan covers meaningful cross-product scenarios through targeted cases and edge cases. Priority: **P1** = must test every release, **P2** = test when related features change, **P3** = periodic / regression.
 
@@ -54,8 +52,8 @@ Tests that the brand selector drives the correct visual style, prompt path, and 
 
 | ID | Description | Inputs | Expected Output | Fal calls |
 | --- | --- | --- | --- |---|
-| FB-01 | Ichigo realistic baseline | Brand: Ichigo, Style: Realistic, Pose: Action, Packaging: **Disabled** | PVC figurine photograph; chibi proportions; Ichigo teardrop eye design applied in Pass 2; 4-step status log | 2 |
-| FB-02 | Ichigo artwork baseline | Brand: Ichigo, Style: Artwork, Packaging: **Disabled** | Illustrated character art; chibi proportions; Ichigo eyes from Pass 2 | 2 |
+| FB-01 | Ichigo realistic baseline | Brand: Ichigo, Style: Realistic, Packaging: **Disabled** | PVC figurine photograph; chibi proportions; matte finish; Ichigo teardrop eye design applied in Pass 2; 4-step status log | 2 |
+| FB-02 | Ichigo artwork baseline | Brand: Ichigo, Style: Artwork, Packaging: **Disabled** | Illustrated character art; chibi proportions; matte finish; Ichigo eyes from Pass 2 | 2 |
 | FB-03 | Precious Moments realistic baseline | Brand: Precious Moments, Style: Realistic, Packaging: **Disabled** | Soft ceramic figurine; matte pastel palette; PM eye style; 2-step status log (no upload step, no eye apply step) | 1 |
 | FB-04 | Precious Moments artwork baseline | Brand: Precious Moments, Style: Artwork, Packaging: **Disabled** | Soft-linework PM illustration; no eye apply step in status log | 1 |
 | FB-05 | Brand switch mid-session | Generate Ichigo → switch to PM → generate again | Second generation uses PM style; status log shows no eye upload or eye apply steps in second run | 3 |
@@ -67,32 +65,35 @@ Tests that the brand selector drives the correct visual style, prompt path, and 
 
 ## Section 2 — Pose
 
-Tests that the two pose options produce visually distinct figurine body positions.
+Tests that the free-text pose field is reflected in the generated figurine's body language.
 
 | ID | Description | Inputs | Expected Output | Fal calls |
 | --- | --- | --- | --- |---|
-| P-01 | Action | Pose: Action | Dynamic forward lean, limbs extended, at least one foot off ground, clear sense of motion | 1 |
-| P-02 | Attitude | Pose: Attitude | Impish mischievous stance; one hand on hip, one gesturing; chin tilted up, head cocked; lopsided smirk; NOT a wide power stance | 1 |
-| P-03 | Pose contrast | Generate Action then Attitude (same desc, all else equal) | Clear perceptible difference in body language and energy between the two | 2 |
+| P-01 | Default pose pre-fill | Pose: leave at default | Figurine generated with casual confident stance matching the default text | 1 |
+| P-02 | Custom action pose | Pose: "mid-leap, one arm raised, cape billowing" | Dynamic airborne pose; clear sense of motion | 1 |
+| P-03 | Custom attitude pose | Pose: "arms folded, chin tilted up, one eyebrow raised" | Confident crossed-arms stance with expressive face | 1 |
+| P-04 | Pose contrast | Generate with "mid-sprint, leaning forward" then "sitting cross-legged, relaxed" (same desc, all else equal) | Clear perceptible difference in body language between the two | 2 |
+| P-05 | Pose field cleared | Clear the Pose field entirely → Generate | Generation proceeds; no Pose directive in prompt; AI chooses pose freely | 1 |
 
-**Section 2 total: 3 tests, 4 calls — $0.32**
-**P1: P-01, P-02 | P2: P-03**
+**Section 2 total: 5 tests, 6 calls — $0.48**
+**P1: P-01, P-02, P-03 | P2: P-04, P-05**
 
 ---
 
 ## Section 3 — Base Design
 
-Tests that the base hint field is reflected in the figurine's base. No complexity selector — base is free-text only (max 100 chars).
+Tests that the free-text base field is reflected in the figurine's base.
 
 | ID | Description | Inputs | Expected Output | Fal calls |
 | --- | --- | --- | --- |---|
-| BD-01 | No hint | Base Hint: empty | Base styled to match the character's world; not a plain flat disc; environmental props | 1 |
-| BD-02 | With theme hint | Base Hint: "snowy mountain peak" | Base references snow/mountain theme | 1 |
-| BD-03 | Hint matches character | Character: "arctic explorer", Base Hint: "icy tundra" | Base environment matches character theme coherently | 1 |
-| BD-04 | Max-length hint (100 chars) | Base Hint: 100-character string | Accepted; reflected in base | 1 |
+| BD-01 | Default base pre-fill | Base: leave at default | Base generated; simple and thematically appropriate to the character | 1 |
+| BD-02 | Custom theme base | Base: "Gotham rooftop with gargoyle detail" | Base references Gotham rooftop theme | 1 |
+| BD-03 | Base matches character | Character: "arctic explorer", Base: "icy tundra with cracked ice" | Base environment matches character theme coherently | 1 |
+| BD-04 | Base field cleared | Clear the Base field entirely → Generate | Generation proceeds; no Base directive in prompt; AI decides freely | 1 |
+| BD-05 | Max-length base (100 chars) | Base: 100-character string | Accepted; reflected in base design | 1 |
 
-**Section 3 total: 4 tests, 4 calls — $0.32**
-**P1: BD-01, BD-02 | P2: BD-03, BD-04**
+**Section 3 total: 5 tests, 5 calls — $0.40**
+**P1: BD-01, BD-02 | P2: BD-03, BD-04, BD-05**
 
 ---
 
@@ -165,7 +166,7 @@ Tests the manual prompt editor. Three prompts are always editable: Figurine, Pac
 | ID | Description | Inputs | Expected Output | Fal calls |
 | --- | --- | --- | --- |---|
 | PO-01 | Prompt editor visible | Click "View / edit prompts" | Prompt editor panel expands; figurine prompt pre-filled; packaging spec and mockup prompts always shown | 0 |
-| PO-02 | Prompt reflects current settings | Change Pose → open prompt editor | Figurine prompt text updates to reflect new pose before generating | 0 |
+| PO-02 | Prompt reflects current settings | Change Pose text → open prompt editor | Figurine prompt text updates to reflect new pose before generating | 0 |
 | PO-03 | Override figurine prompt | Edit figurine prompt → Generate Figurine | Custom prompt used; "edited" badge appears on toggle | 2 (Ichigo) |
 | PO-04 | Reset figurine prompt | Override prompt → click "Reset to default" | Computed prompt restored; badge disappears | 0 |
 | PO-05 | Override packaging spec prompt | Edit packaging spec prompt → Generate Figurine → Generate Packaging | Custom spec prompt sent to Fal in packaging step | 4 (Ichigo + packaging) |
@@ -215,13 +216,13 @@ High-value combinations that exercise multiple features simultaneously.
 
 | ID | Description | Inputs | Expected Output | Fal calls |
 | --- | --- | --- | --- |---|
-| XP-01 | Full Ichigo flow | Brand: Ichigo, Style: Realistic, Pose: Action, Base Hint: "volcanic crater" → Generate Figurine → Generate Packaging | Figurine: 4-step log (upload → figurine → eye apply → ready); Packaging: 5-step log; all 4 output panels populated; Ichigo teardrop eyes applied | 4 |
-| XP-02 | Full PM flow | Brand: PM, Style: Realistic, Pose: Attitude, Base Hint: empty → Generate Figurine → Generate Packaging | Figurine: 2-step log; Packaging: 5-step log; PM aesthetic throughout; no eye apply step | 3 |
+| XP-01 | Full Ichigo flow | Brand: Ichigo, Style: Realistic, Pose: "mid-sprint arms back", Base: "volcanic crater" → Generate Figurine → Generate Packaging | Figurine: 4-step log (upload → figurine → eye apply → ready); Packaging: 5-step log; all 4 output panels populated; Ichigo teardrop eyes applied | 4 |
+| XP-02 | Full PM flow | Brand: PM, Style: Realistic, Pose: default, Base: cleared → Generate Figurine → Generate Packaging | Figurine: 2-step log; Packaging: 5-step log; PM aesthetic throughout; no eye apply step | 3 |
 | XP-03 | Artwork + PM + packaging | Brand: PM, Style: Artwork → Generate Figurine → Generate Packaging | Illustration art figurine; packaging prompt uses artwork template; all 4 panels populated | 3 |
-| XP-04 | Ichigo + art reference + base hint | Brand: Ichigo, Art Refs: 1 image, Base Hint: "enchanted forest" → Generate Figurine only | Pass 1 uses edit endpoint with art ref (no eye PDF); Pass 2 applies Ichigo eyes; forest-themed base; no packaging panels | 2 |
+| XP-04 | Ichigo + art reference + base | Brand: Ichigo, Art Refs: 1 image, Base: "enchanted forest" → Generate Figurine only | Pass 1 uses edit endpoint with art ref (no eye PDF); Pass 2 applies Ichigo eyes; forest-themed base; no packaging panels | 2 |
 | XP-05 | Figurine only (no packaging) | Brand: Ichigo → Generate Figurine, do not click Generate Packaging | Only figurine panel; 4-step status log (upload → figurine → eye apply → ready); "Package This Figurine" CTA visible | 2 |
-| XP-06 | All at max | Brand: Ichigo, Pose: Attitude, Base Hint: "neon city rooftop", Package Refs: 2 logos → Generate Figurine → Generate Packaging | Most detailed output; 4 panels; Ichigo eyes applied; logos on packaging | 4 |
-| XP-07 | Minimal config | Brand: PM, Pose: Action, Base Hint: empty → Generate Figurine only | Minimal clean figurine; 2-step status log (figurine → ready) | 1 |
+| XP-06 | All at max | Brand: Ichigo, Pose: "hands on hips, chin up", Base: "neon city rooftop", Package Refs: 2 logos → Generate Figurine → Generate Packaging | Most detailed output; 4 panels; Ichigo eyes applied; logos on packaging | 4 |
+| XP-07 | Minimal config | Brand: PM, Pose: default, Base: cleared → Generate Figurine only | Minimal clean figurine; 2-step status log (figurine → ready) | 1 |
 | XP-08 | Ichigo + art ref + logo refs | Brand: Ichigo, Art Refs: 1, Package Refs: 2 → Generate Figurine → Generate Packaging | Pass 1 uses art ref; Pass 2 applies Ichigo eyes; packaging uses logos | 4 |
 
 **Section 8 total: 8 tests, 23 calls — $1.84**
@@ -236,13 +237,16 @@ High-value combinations that exercise multiple features simultaneously.
 | EG-01 | Empty character description | Desc: empty | Generate button disabled | 0 |
 | EG-02 | Max-length description (600 chars) | Desc: 600-character string | Accepted; generates correctly | 1 |
 | EG-03 | Description with special characters | Desc: includes `<script>`, quotes, angle brackets | Characters sanitized; no XSS; generation proceeds | 1 |
-| EG-04 | Very short description | Desc: "cat" | Generates a minimal cat figurine | 1 |
-| EG-05 | Base hint at max length (100 chars) | Base Hint: 100-character string | Accepted; used in base directive | 1 |
-| EG-06 | Session API key reset | Click "API Keys" → clear keys | Returns to setup screen; re-entry required | 0 |
-| EG-07 | Generation error mid-run | Trigger Fal error mid-generation | Error box shown; affected status step turns red; app not stuck in generating state; can retry | 1 |
+| EG-04 | Very short valid description | Desc: "Thor" (4 chars, contains vowel) | Accepted; generates a figurine | 1 |
+| EG-05 | Description too short | Desc: "cat" (3 chars) | Generate button disabled; error message shown | 0 |
+| EG-06 | Gibberish description — no vowels | Desc: "jkjkjkjk" | Generate button disabled; error message shown | 0 |
+| EG-07 | Gibberish description — repeated chars | Desc: "aaaaa warrior" | Generate button disabled; error message shown | 0 |
+| EG-08 | Base hint at max length (100 chars) | Base: 100-character string | Accepted; used verbatim as base directive | 1 |
+| EG-09 | Session API key reset | Click "API Keys" → clear keys | Returns to setup screen; re-entry required | 0 |
+| EG-10 | Generation error mid-run | Trigger Fal error mid-generation | Error box shown; affected status step turns red; app not stuck in generating state; can retry | 1 |
 
-**Section 9 total: 7 tests, 5 calls — $0.40**
-**P1: EG-01, EG-03, EG-06 | P2: EG-02, EG-04, EG-05 | P3: EG-07**
+**Section 9 total: 10 tests, 5 calls — $0.40**
+**P1: EG-01, EG-03, EG-05, EG-06, EG-09 | P2: EG-02, EG-04, EG-07, EG-08 | P3: EG-10**
 
 ---
 
@@ -251,24 +255,24 @@ High-value combinations that exercise multiple features simultaneously.
 | Section | Tests | Fal calls | Cost |
 | --- | --- | --- | --- |
 | 1 — Brand Style | 5 | 9 | $0.72 |
-| 2 — Pose | 3 | 4 | $0.32 |
-| 3 — Base Design | 4 | 4 | $0.32 |
-| 4 — Style References | 9 | 7 | $0.56 |
+| 2 — Pose | 5 | 6 | $0.48 |
+| 3 — Base Design | 5 | 5 | $0.40 |
+| 4 — Style References | 9 | 6 | $0.48 |
 | 5 — Packaging | 12 | 28 | $2.24 |
 | 6 — Prompt Override | 8 | 6 | $0.48 |
 | 7 — Refinement & Tweak | 12 | 22 | $1.76 |
 | 8 — Cross-Product | 8 | 23 | $1.84 |
-| 9 — Edge Cases | 7 | 5 | $0.40 |
-| **TOTAL (full regression)** | **68** | **108** | **$8.64** |
+| 9 — Edge Cases | 10 | 5 | $0.40 |
+| **TOTAL (full regression)** | **74** | **110** | **$8.80** |
 
 ### P1 only (smoke + critical path)
 
 | Scope | Approximate Fal calls | Cost |
 | --- | --- | --- |
 | Quick smoke (FB-01, FB-03, XP-01, XP-02, PK-01, EG-01) | ~11 | **$0.88** |
-| All P1 cases (~25 tests) | ~38 | **$3.04** |
-| All P1 + P2 cases (~55 tests) | ~85 | **$6.80** |
-| Full regression (all sections) | 106 | **$8.48** |
+| All P1 cases (~28 tests) | ~40 | **$3.20** |
+| All P1 + P2 cases (~58 tests) | ~87 | **$6.96** |
+| Full regression (all sections) | ~110 | **$8.80** |
 
 ---
 
@@ -277,7 +281,7 @@ High-value combinations that exercise multiple features simultaneously.
 ### Quick Smoke (~10 mins, $0.88)
 Run before any demo or deployment: **FB-01, FB-03, XP-01, XP-02, PK-01, EG-01**
 
-### Full Regression (~90 mins, $8.64)
+### Full Regression (~90 mins, $8.80)
 
 All cases across every section.
 
@@ -285,10 +289,11 @@ All cases across every section.
 
 - Brand / eye change → Section 1 + XP-01, XP-02, SR-04
 - Ichigo eye pass change → FB-01, FB-02, SR-04, XP-01, XP-04, XP-05
-- Pose change → Section 2 + P-03
-- Base hint change → Section 3
+- Pose change → Section 2 + PO-02
+- Base change → Section 3
 - Packaging flow change → Section 5 + XP-01, XP-02
 - Packaging spec or mockup prompt change → PK-02, PK-03, XP-01
 - Refine / Tweak change → Section 7
 - Prompt builder change → Section 6 + XP-01, XP-02
 - Reference upload change → Section 4 + SR-04, XP-04
+- Validation change → Section 9
